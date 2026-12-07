@@ -117,7 +117,7 @@ export const BackupTrackerPage: React.FC<BackupTrackerPageProps> = ({ onBackToLi
     });
     checkUnsubRef.current[key] = unsub;
 
-    // 20-second timeout -> OFFLINE (matches 15s clinic sync cycle + buffer)
+    // 30-second timeout -> OFFLINE (covers 8s clinic sync cycle + network buffer)
     checkTimerRef.current[key] = window.setTimeout(() => {
       unsub();
       delete checkUnsubRef.current[key];
@@ -125,7 +125,7 @@ export const BackupTrackerPage: React.FC<BackupTrackerPageProps> = ({ onBackToLi
         ...prev,
         [key]: { state: 'OFFLINE', checkedAt: new Date().toLocaleTimeString() },
       }));
-    }, 20000);
+    }, 30000);
 
     try {
       await licenseService.requestStatusCheck(key, nonce);
@@ -142,9 +142,8 @@ export const BackupTrackerPage: React.FC<BackupTrackerPageProps> = ({ onBackToLi
   const triggerBrowserDownload = (url: string, fileName?: string) => {
     const a = document.createElement('a');
     a.href = url;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
     if (fileName) a.download = fileName;
+    a.style.display = 'none';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -173,16 +172,16 @@ export const BackupTrackerPage: React.FC<BackupTrackerPageProps> = ({ onBackToLi
   const handleConfirmFreshBackup = async () => {
     if (!confirmClinic) return;
     const key = confirmClinic.licenseKey;
-    const reqStartIso = new Date().toISOString();
+    const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
     setBackupPhase('REQUESTING');
     setBackupStatusText('Sending silent snapshot request to clinic PC...');
 
     const unsub = licenseService.subscribeToRtdbClinic(key, async (val) => {
       const br = val?.backupRequest;
-      if (!br) return;
+      if (!br || (br.requestId && br.requestId !== requestId)) return;
 
-      if (br.status === 'COMPLETED' && br.completedAt && br.completedAt >= reqStartIso && br.driveLink) {
+      if (br.status === 'COMPLETED' && br.driveLink) {
         unsub();
         backupUnsubRef.current = null;
 
@@ -193,7 +192,7 @@ export const BackupTrackerPage: React.FC<BackupTrackerPageProps> = ({ onBackToLi
 
         try {
           await licenseService.saveCompletedBackupMeta(key, {
-            lastBackupAt: br.completedAt,
+            lastBackupAt: br.completedAt || new Date().toISOString(),
             lastBackupFileName: br.fileName || 'backup.sqlite.gz',
             lastBackupSizeKb: Number(br.sizeKb) || 0,
             lastBackupDriveLink: br.driveLink,
@@ -203,7 +202,7 @@ export const BackupTrackerPage: React.FC<BackupTrackerPageProps> = ({ onBackToLi
         }
 
         triggerBrowserDownload(br.driveLink, br.fileName);
-      } else if (br.status === 'FAILED' && br.completedAt && br.completedAt >= reqStartIso) {
+      } else if (br.status === 'FAILED') {
         unsub();
         backupUnsubRef.current = null;
         setBackupPhase('ERROR');
@@ -213,7 +212,7 @@ export const BackupTrackerPage: React.FC<BackupTrackerPageProps> = ({ onBackToLi
     backupUnsubRef.current = unsub;
 
     try {
-      await licenseService.requestRemoteBackup(key);
+      await licenseService.requestRemoteBackup(key, requestId);
       setBackupStatusText('Waiting for clinic PC to silently snapshot & upload SQLite database to Google Drive...');
     } catch (err: any) {
       unsub();

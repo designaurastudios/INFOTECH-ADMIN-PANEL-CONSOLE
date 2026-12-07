@@ -598,13 +598,14 @@ export const licenseService = {
   /**
    * Request an on-demand silent SQLite backup snapshot from a specific clinic PC (RTDB only)
    */
-  requestRemoteBackup: async (licenseKey: string): Promise<void> => {
+  requestRemoteBackup: async (licenseKey: string, requestId?: string): Promise<void> => {
     if (!rtdb) {
       throw new Error('Firebase Realtime Database is not configured.');
     }
     const rtdbKey = encodeRtdbKey(licenseKey);
     await set(ref(rtdb, `licenses/${rtdbKey}/backupRequest`), {
       status: 'PENDING',
+      requestId: requestId || `${Date.now()}`,
       requestedAt: new Date().toISOString(),
     });
   },
