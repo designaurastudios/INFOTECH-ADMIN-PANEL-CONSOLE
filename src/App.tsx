@@ -55,6 +55,37 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    if (!user) return;
+    let lastTouch = 0;
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastTouch > 15000) {
+        lastTouch = now;
+        authService.resetInactivityTimer();
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        authService.checkIdleTimeout().then((timedOut) => {
+          if (timedOut) setUser(null);
+        });
+      }
+    };
+    window.addEventListener('mousemove', onActivity, { passive: true });
+    window.addEventListener('keydown', onActivity, { passive: true });
+    window.addEventListener('mousedown', onActivity, { passive: true });
+    window.addEventListener('touchstart', onActivity, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('mousemove', onActivity);
+      window.removeEventListener('keydown', onActivity);
+      window.removeEventListener('mousedown', onActivity);
+      window.removeEventListener('touchstart', onActivity);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [user]);
+
   const handleNavigate = (page: AdminPageRoute) => {
     setCurrentPage(page);
     window.location.hash = `#/${page}`;
