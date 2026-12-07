@@ -1,14 +1,16 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Shield, Cloud, LogOut, Sun, Moon, ShieldCheck, Lock, User, KeyRound, TrendingUp } from 'lucide-react';
+import { Shield, Cloud, LogOut, Sun, Moon, ShieldCheck, Lock, User, KeyRound, TrendingUp, Settings, Database, FileText } from 'lucide-react';
 import { COMPANY_BRAND } from '../config/branding';
+
+export type AdminPageRoute = 'licenses' | 'backups' | 'amc' | 'finance' | 'invoices' | 'settings';
 
 interface NavbarProps {
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onLogout: () => void;
   adminEmail?: string;
-  currentPage?: 'licenses' | 'finance';
-  onNavigate?: (page: 'licenses' | 'finance') => void;
+  currentPage?: AdminPageRoute;
+  onNavigate?: (page: AdminPageRoute) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -54,6 +56,60 @@ export const Navbar: React.FC<NavbarProps> = ({
             <p className="nav-sub">{COMPANY_BRAND.tagline}</p>
           </div>
         </div>
+
+        {/* Center: Page Navigation Tabs */}
+        {onNavigate && (
+          <nav className="nav-tabs" aria-label="Admin Navigation">
+            <button
+              type="button"
+              onClick={() => onNavigate('licenses')}
+              className={`nav-tab-btn ${currentPage === 'licenses' ? 'active' : ''}`}
+            >
+              <KeyRound size={15} />
+              <span>License Tracker</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('backups')}
+              className={`nav-tab-btn ${currentPage === 'backups' ? 'active' : ''}`}
+            >
+              <Database size={15} />
+              <span>Backup Tracker</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('amc')}
+              className={`nav-tab-btn ${currentPage === 'amc' ? 'active' : ''}`}
+            >
+              <ShieldCheck size={15} />
+              <span>AMC Tracker</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('finance')}
+              className={`nav-tab-btn ${currentPage === 'finance' ? 'active' : ''}`}
+            >
+              <TrendingUp size={15} />
+              <span>Finance Tracker</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('invoices')}
+              className={`nav-tab-btn ${currentPage === 'invoices' ? 'active' : ''}`}
+            >
+              <FileText size={15} />
+              <span>Invoice Tracker</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className={`nav-tab-btn ${currentPage === 'settings' ? 'active' : ''}`}
+            >
+              <Settings size={15} />
+              <span>Settings</span>
+            </button>
+          </nav>
+        )}
 
         {/* Right: Only Theme Toggle and Circular Profile */}
         <div className="nav-right">
@@ -203,6 +259,62 @@ export const Navbar: React.FC<NavbarProps> = ({
           display: flex;
           align-items: center;
           gap: 14px;
+        }
+
+        .nav-tabs {
+          display: flex;
+          align-items: center;
+          gap: 3px;
+          padding: 4px;
+          border-radius: 12px;
+          background-color: var(--color-surface-secondary);
+          border: 1px solid var(--color-border);
+        }
+
+        .nav-tab-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          height: 32px;
+          padding: 0 10px;
+          border-radius: 8px;
+          border: none;
+          background: transparent;
+          color: var(--color-text-secondary);
+          font-size: 0.74rem;
+          font-weight: 700;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: all 0.15s ease;
+        }
+
+        .nav-tab-btn:hover {
+          color: var(--color-heading);
+          background-color: rgba(255, 255, 255, 0.04);
+        }
+
+        .nav-tab-btn.active {
+          background-color: var(--color-primary);
+          color: #ffffff;
+          box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+        }
+
+        @media (max-width: 1080px) {
+          .admin-navbar {
+            height: auto;
+            padding: 10px 0;
+          }
+          .admin-navbar-inner {
+            flex-wrap: wrap;
+            gap: 10px;
+            padding: 0 16px;
+          }
+          .nav-tabs {
+            order: 3;
+            width: 100%;
+            overflow-x: auto;
+            justify-content: flex-start;
+          }
         }
 
         .nav-icon-btn {

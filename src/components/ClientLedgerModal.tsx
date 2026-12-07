@@ -46,7 +46,7 @@ export const ClientLedgerModal: React.FC<ClientLedgerModalProps> = ({
 
   // Extract unique categories for filter dropdown
   const uniqueCategories = Array.from(
-    new Set(clinics.map((c) => c.category?.trim() || 'Dental HMS'))
+    new Set(clinics.map((c) => (c.category?.trim() || 'DENTAL HMS').toUpperCase()))
   );
 
   // Filtered clients list
@@ -62,7 +62,7 @@ export const ClientLedgerModal: React.FC<ClientLedgerModalProps> = ({
       (c.category && c.category.toLowerCase().includes(q));
 
     const matchesCategory =
-      categoryFilter === 'ALL' || (c.category?.trim() || 'Dental HMS') === categoryFilter;
+      categoryFilter === 'ALL' || (c.category?.trim() || 'DENTAL HMS').toUpperCase() === categoryFilter;
 
     const matchesStatus =
       statusFilter === 'ALL' || (c.paymentStatus || 'PAID') === statusFilter;
@@ -231,7 +231,7 @@ export const ClientLedgerModal: React.FC<ClientLedgerModalProps> = ({
                       </td>
                       <td>
                         <span className="category-pill-tag">
-                          {clinic.category || 'Dental HMS'}
+                          {(clinic.category || 'DENTAL HMS').toUpperCase()}
                         </span>
                       </td>
                       <td>

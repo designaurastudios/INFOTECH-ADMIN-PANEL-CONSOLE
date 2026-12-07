@@ -22,6 +22,7 @@ import {
   Sparkles,
   Tag,
   CreditCard,
+  ExternalLink,
 } from 'lucide-react';
 import { ClinicLicense } from '../types/license';
 import { licenseService, DEFAULT_CATEGORIES } from '../services/licenseService';
@@ -50,12 +51,17 @@ export const ClinicDetailsModal: React.FC<ClinicDetailsModalProps> = ({
   const [doctorName, setDoctorName] = useState(clinic.doctorName || '');
   const [clinicEmail, setClinicEmail] = useState(clinic.clinicEmail || '');
   const [phone, setPhone] = useState(clinic.phone || '');
+  const [stateName, setStateName] = useState(clinic.state || '');
   const [city, setCity] = useState(clinic.city || '');
+  const [pinCode, setPinCode] = useState(clinic.pinCode || '');
+  const [customMessage, setCustomMessage] = useState(clinic.customMessage || '');
+  const [paymentReceiptLink, setPaymentReceiptLink] = useState(clinic.paymentReceiptLink || '');
+  const [paymentMode, setPaymentMode] = useState(clinic.paymentMode || 'UPI');
   const [softwareCost, setSoftwareCost] = useState(
     clinic.softwareCost !== undefined ? String(clinic.softwareCost) : ''
   );
   const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'PENDING'>(clinic.paymentStatus || 'PAID');
-  const [category, setCategory] = useState(clinic.category || 'Dental HMS');
+  const [category, setCategory] = useState((clinic.category || 'DENTAL HMS').trim().toUpperCase());
   const [setupDate, setSetupDate] = useState(clinic.setupDate || clinic.issuedAt || new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState(clinic.notes || '');
 
@@ -121,11 +127,17 @@ export const ClinicDetailsModal: React.FC<ClinicDetailsModalProps> = ({
         doctorName: doctorName.trim(),
         clinicEmail: clinicEmail.trim(),
         phone: phone.trim(),
+        state: stateName.trim(),
         city: city.trim(),
+        pinCode: pinCode.trim(),
+        customMessage: customMessage.trim(),
+        paymentReceiptLink: paymentReceiptLink.trim(),
+        paymentMode: paymentMode.trim(),
         softwareCost: softwareCost.trim(),
         paymentStatus,
-        category: category.trim(),
+        category: (category.trim() || 'DENTAL HMS').toUpperCase(),
         setupDate: setupDate.trim(),
+        invoiceDetails: notes.trim(),
         notes: notes.trim(),
       });
       setSaveSuccess(true);
@@ -144,10 +156,15 @@ export const ClinicDetailsModal: React.FC<ClinicDetailsModalProps> = ({
     setDoctorName(clinic.doctorName || '');
     setClinicEmail(clinic.clinicEmail || '');
     setPhone(clinic.phone || '');
+    setStateName(clinic.state || '');
     setCity(clinic.city || '');
+    setPinCode(clinic.pinCode || '');
+    setCustomMessage(clinic.customMessage || '');
+    setPaymentReceiptLink(clinic.paymentReceiptLink || '');
+    setPaymentMode(clinic.paymentMode || 'UPI');
     setSoftwareCost(clinic.softwareCost !== undefined ? String(clinic.softwareCost) : '');
     setPaymentStatus(clinic.paymentStatus || 'PAID');
-    setCategory(clinic.category || 'Dental HMS');
+    setCategory((clinic.category || 'DENTAL HMS').trim().toUpperCase());
     setSetupDate(clinic.setupDate || clinic.issuedAt || new Date().toISOString().split('T')[0]);
     setNotes(clinic.notes || '');
     setErrorMsg(null);
@@ -306,9 +323,13 @@ export const ClinicDetailsModal: React.FC<ClinicDetailsModalProps> = ({
                   <div className="v-field-item">
                     <div className="v-label">
                       <MapPin size={13} color="var(--color-primary)" />
-                      <span>City / Location</span>
+                      <span>Location / Address</span>
                     </div>
-                    <div className="v-value">{clinic.city || <span className="empty-text">Not specified</span>}</div>
+                    <div className="v-value" style={{ fontSize: '0.78rem' }}>
+                      {[clinic.city, clinic.state, clinic.pinCode].filter(Boolean).join(', ') || (
+                        <span className="empty-text">Not specified</span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="v-field-item">
@@ -357,7 +378,7 @@ export const ClinicDetailsModal: React.FC<ClinicDetailsModalProps> = ({
                       <span>Product Category</span>
                     </div>
                     <div className="v-value">
-                      <span className="category-pill">{clinic.category || 'Dental HMS'}</span>
+                      <span className="category-pill">{(clinic.category || 'DENTAL HMS').toUpperCase()}</span>
                     </div>
                   </div>
 
@@ -370,7 +391,50 @@ export const ClinicDetailsModal: React.FC<ClinicDetailsModalProps> = ({
                       {formatDateTime(clinic.setupDate || clinic.issuedAt)}
                     </div>
                   </div>
+
+                  <div className="v-field-item">
+                    <div className="v-label">
+                      <CreditCard size={13} color="var(--color-primary)" />
+                      <span>Payment Mode</span>
+                    </div>
+                    <div className="v-value" style={{ fontSize: '0.78rem' }}>
+                      {clinic.paymentMode || 'UPI'}
+                    </div>
+                  </div>
+
+                  <div className="v-field-item">
+                    <div className="v-label">
+                      <ExternalLink size={13} color="var(--color-primary)" />
+                      <span>Payment Receipt</span>
+                    </div>
+                    <div className="v-value">
+                      {clinic.paymentReceiptLink ? (
+                        <a
+                          href={clinic.paymentReceiptLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="email-link"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        >
+                          <span>View Receipt (Drive)</span>
+                          <ExternalLink size={11} />
+                        </a>
+                      ) : (
+                        <span className="empty-text">No link attached</span>
+                      )}
+                    </div>
+                  </div>
                 </div>
+
+                {clinic.customMessage && (
+                  <div className="vendor-field-banner notes-banner">
+                    <div className="v-label">
+                      <FileText size={13} color="var(--color-primary)" />
+                      <span>Client Custom Message</span>
+                    </div>
+                    <p className="notes-text">{clinic.customMessage}</p>
+                  </div>
+                )}
 
                 {clinic.notes && (
                   <div className="vendor-field-banner notes-banner">
@@ -411,9 +475,15 @@ export const ClinicDetailsModal: React.FC<ClinicDetailsModalProps> = ({
                     <span>Plan Access & AMC</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '2px' }}>
-                    <span className="plan-badge">LIFETIME ACCESS</span>
+                    <span className="plan-badge">
+                      {clinic.planType === 'TRIAL' ? '15-DAY FREE TRIAL' : 'LIFETIME ACCESS'}
+                    </span>
                     <span className="amc-badge">
-                      {clinic.amcStatus === '1st_Year_Free' ? '1st Year Free AMC' : clinic.amcStatus}
+                      {clinic.amcDetails?.enabled
+                        ? clinic.amcDetails.discontinued
+                          ? 'AMC: DISCONTINUED'
+                          : `AMC Till ${formatDateOnly(clinic.amcDetails.endDate)}`
+                        : 'AMC: NOT OPTED'}
                     </span>
                   </div>
                 </div>
@@ -525,144 +595,229 @@ export const ClinicDetailsModal: React.FC<ClinicDetailsModalProps> = ({
               <span>Editing Client Profile. Changes update in Firestore instantly.</span>
             </div>
 
-            <div className="form-grid-2">
-              <div>
-                <label className="field-label">
-                  <span>Clinic / Hospital Name</span>
-                  <span style={{ color: '#ef4444' }}>*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  className="field-input"
-                  value={clinicName}
-                  onChange={(e) => setClinicName(e.target.value)}
-                />
+            <div className="edit-two-col-grid">
+              {/* COLUMN 1: CLIENT DETAILS */}
+              <div className="edit-col-panel">
+                <div className="edit-col-title">1. Client Details</div>
+
+                <div className="form-grid-2">
+                  <div>
+                    <label className="field-label">
+                      <span>Clinic / Hospital Name</span>
+                      <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      className="field-input"
+                      value={clinicName}
+                      onChange={(e) => setClinicName(e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="field-label">
+                      <span>Client Name</span>
+                      <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      className="field-input"
+                      value={doctorName}
+                      onChange={(e) => setDoctorName(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="form-grid-2">
+                  <div>
+                    <label className="field-label">Mobile Number</label>
+                    <input
+                      type="tel"
+                      placeholder="+91 9876543210"
+                      className="field-input"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="field-label">Email Address</label>
+                    <input
+                      type="email"
+                      placeholder="e.g. clinic@gmail.com"
+                      className="field-input"
+                      value={clinicEmail}
+                      onChange={(e) => setClinicEmail(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="form-grid-3">
+                  <div>
+                    <label className="field-label">State</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Maharashtra"
+                      className="field-input"
+                      value={stateName}
+                      onChange={(e) => setStateName(e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="field-label">City</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Mumbai"
+                      className="field-input"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="field-label">PIN Code</label>
+                    <input
+                      type="text"
+                      placeholder="400001"
+                      className="field-input"
+                      value={pinCode}
+                      onChange={(e) => setPinCode(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="field-label">Custom Message (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="Optional note from activation form"
+                    className="field-input"
+                    value={customMessage}
+                    onChange={(e) => setCustomMessage(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="field-label">Payment Receipt Link (Private Google Drive)</label>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <input
+                      type="url"
+                      placeholder="https://drive.google.com/file/d/..."
+                      className="field-input"
+                      value={paymentReceiptLink}
+                      onChange={(e) => setPaymentReceiptLink(e.target.value)}
+                    />
+                    {paymentReceiptLink.trim() && (
+                      <a
+                        href={paymentReceiptLink.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-mini-copy"
+                        style={{ height: '38px', width: '38px', justifyContent: 'center', flexShrink: 0 }}
+                        title="Open receipt link in new tab"
+                      >
+                        <ExternalLink size={14} />
+                      </a>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              <div>
-                <label className="field-label">
-                  <span>Primary Doctor (Owner)</span>
-                  <span style={{ color: '#ef4444' }}>*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  className="field-input"
-                  value={doctorName}
-                  onChange={(e) => setDoctorName(e.target.value)}
-                />
-              </div>
-            </div>
+              {/* COLUMN 2: SOFTWARE DETAILS */}
+              <div className="edit-col-panel">
+                <div className="edit-col-title">2. Software Details</div>
 
-            <div className="form-grid-2">
-              <div>
-                <label className="field-label">Clinic Email Address</label>
-                <input
-                  type="email"
-                  placeholder="e.g. clinic@gmail.com"
-                  className="field-input"
-                  value={clinicEmail}
-                  onChange={(e) => setClinicEmail(e.target.value)}
-                />
-              </div>
+                <div className="form-grid-2">
+                  <div>
+                    <label className="field-label">Software Cost (₹)</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 25,000"
+                      className="field-input"
+                      value={softwareCost}
+                      onChange={(e) => setSoftwareCost(e.target.value)}
+                    />
+                  </div>
 
-              <div>
-                <label className="field-label">WhatsApp / Contact Phone</label>
-                <input
-                  type="tel"
-                  placeholder="+91 9876543210"
-                  className="field-input"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </div>
-            </div>
+                  <div>
+                    <label className="field-label">Payment Status</label>
+                    <div className="payment-select-group">
+                      <button
+                        type="button"
+                        className={`payment-option-btn ${paymentStatus === 'PAID' ? 'active-paid' : ''}`}
+                        onClick={() => setPaymentStatus('PAID')}
+                      >
+                        <Check size={14} />
+                        <span>PAID</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`payment-option-btn ${paymentStatus === 'PENDING' ? 'active-pending' : ''}`}
+                        onClick={() => setPaymentStatus('PENDING')}
+                      >
+                        <Clock size={14} />
+                        <span>PENDING</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
 
-            <div className="form-grid-2">
-              <div>
-                <label className="field-label">City / State</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Mumbai, MH"
-                  className="field-input"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                />
-              </div>
+                <div className="form-grid-2">
+                  <div>
+                    <label className="field-label">Payment Mode</label>
+                    <select
+                      className="field-input"
+                      value={paymentMode}
+                      onChange={(e) => setPaymentMode(e.target.value)}
+                    >
+                      <option value="UPI">UPI / QR</option>
+                      <option value="BANK TRANSFER">Bank Transfer (NEFT/IMPS)</option>
+                      <option value="CASH">Cash</option>
+                      <option value="CARD">Card</option>
+                      <option value="FREE TRIAL">Free Trial</option>
+                    </select>
+                  </div>
 
-              <div>
-                <label className="field-label">Software Selling Cost (₹)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. 25,000"
-                  className="field-input"
-                  value={softwareCost}
-                  onChange={(e) => setSoftwareCost(e.target.value)}
-                />
-                <span className="field-hint">Internal vendor price for accounting</span>
-              </div>
-            </div>
+                  <div>
+                    <label className="field-label">Setup / Installation Date</label>
+                    <input
+                      type="date"
+                      className="field-input"
+                      value={setupDate}
+                      onChange={(e) => setSetupDate(e.target.value)}
+                    />
+                  </div>
+                </div>
 
-            <div>
-              <label className="field-label">Payment Status</label>
-              <div className="payment-select-group">
-                <button
-                  type="button"
-                  className={`payment-option-btn ${paymentStatus === 'PAID' ? 'active-paid' : ''}`}
-                  onClick={() => setPaymentStatus('PAID')}
-                >
-                  <Check size={14} />
-                  <span>PAID</span>
-                </button>
-                <button
-                  type="button"
-                  className={`payment-option-btn ${paymentStatus === 'PENDING' ? 'active-pending' : ''}`}
-                  onClick={() => setPaymentStatus('PENDING')}
-                >
-                  <Clock size={14} />
-                  <span>PENDING</span>
-                </button>
-              </div>
-              <span className="field-hint">Current payment collection status</span>
-            </div>
+                <div>
+                  <label className="field-label">Software Category / Product</label>
+                  <select
+                    className="field-input"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value.toUpperCase())}
+                  >
+                    {Array.from(new Set([...categories, ...(category ? [category.toUpperCase()] : [])])).map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <div className="form-grid-2">
-              <div>
-                <label className="field-label">Software Category / Product</label>
-                <select
-                  className="field-input"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                >
-                  {categories.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
+                <div>
+                  <label className="field-label">Internal Notes / Invoice Details</label>
+                  <textarea
+                    rows={3}
+                    placeholder="e.g. Invoice #2026-104, UTR / Internal remarks"
+                    className="field-textarea"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                  />
+                </div>
               </div>
-
-              <div>
-                <label className="field-label">Setup / Installation Date</label>
-                <input
-                  type="date"
-                  className="field-input"
-                  value={setupDate}
-                  onChange={(e) => setSetupDate(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="field-label">Internal Notes / Invoice Records</label>
-              <textarea
-                rows={3}
-                placeholder="e.g. Paid in full via UPI, AMC renewed till Nov 2027"
-                className="field-textarea"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
             </div>
 
             <div className="edit-actions">
@@ -1333,6 +1488,44 @@ export const ClinicDetailsModal: React.FC<ClinicDetailsModalProps> = ({
         }
 
         /* EDIT MODE STYLES */
+        .edit-two-col-grid {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 14px;
+        }
+        .edit-col-panel {
+          border: 1px solid var(--color-border);
+          background-color: var(--color-surface-secondary);
+          border-radius: 12px;
+          padding: 12px 14px;
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+        }
+        .edit-col-title {
+          font-size: 0.74rem;
+          font-weight: 800;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+          color: var(--color-primary);
+          border-bottom: 1px solid var(--color-border);
+          padding-bottom: 5px;
+        }
+        .form-grid-3 {
+          display: grid;
+          grid-template-columns: 1fr 1fr 0.75fr;
+          gap: 8px;
+        }
+        @media (max-width: 820px) {
+          .edit-two-col-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+        @media (max-width: 580px) {
+          .form-grid-3 {
+            grid-template-columns: 1fr;
+          }
+        }
         .edit-banner {
           display: flex;
           align-items: center;

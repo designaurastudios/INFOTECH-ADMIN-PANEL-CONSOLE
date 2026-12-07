@@ -2,17 +2,32 @@ import React, { useState, useEffect } from 'react';
 import { authService, AdminUser } from './services/authService';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { BackupTrackerPage } from './pages/BackupTrackerPage';
 import { FinanceTrackerPage } from './pages/FinanceTrackerPage';
-import { Navbar } from './components/Navbar';
+import { AmcTrackerPage } from './pages/AmcTrackerPage';
+import { InvoiceTrackerPage } from './pages/InvoiceTrackerPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { Navbar, AdminPageRoute } from './components/Navbar';
 import { Loader2 } from 'lucide-react';
+
+function resolveRouteFromLocation(): AdminPageRoute {
+  const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+  const path = window.location.pathname.replace(/^\/+/, '').toLowerCase();
+  const token = hash || path;
+  if (token === 'backups') return 'backups';
+  if (token === 'amc') return 'amc';
+  if (token === 'finance') return 'finance';
+  if (token === 'invoices') return 'invoices';
+  if (token === 'settings') return 'settings';
+  return 'licenses';
+}
 
 export const App: React.FC = () => {
   const [user, setUser] = useState<AdminUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [currentPage, setCurrentPage] = useState<'licenses' | 'finance'>(() => {
-    return window.location.hash === '#finance' ? 'finance' : 'licenses';
-  });
+  const [currentPage, setCurrentPage] = useState<AdminPageRoute>(resolveRouteFromLocation);
+  const [invoiceClinicKey, setInvoiceClinicKey] = useState<string>('');
 
   useEffect(() => {
     // Check saved theme
@@ -20,15 +35,12 @@ export const App: React.FC = () => {
     setTheme(savedTheme);
     document.documentElement.setAttribute('data-theme', savedTheme);
 
-    // Sync with browser hash changes
-    const handleHashChange = () => {
-      if (window.location.hash === '#finance') {
-        setCurrentPage('finance');
-      } else {
-        setCurrentPage('licenses');
-      }
+    // Sync with browser hash/popstate changes
+    const handleRouteChange = () => {
+      setCurrentPage(resolveRouteFromLocation());
     };
-    window.addEventListener('hashchange', handleHashChange);
+    window.addEventListener('hashchange', handleRouteChange);
+    window.addEventListener('popstate', handleRouteChange);
 
     // Check auth with Firebase
     const unsubscribe = authService.checkAuth((adminUser) => {
@@ -38,13 +50,14 @@ export const App: React.FC = () => {
 
     return () => {
       unsubscribe();
-      window.removeEventListener('hashchange', handleHashChange);
+      window.removeEventListener('hashchange', handleRouteChange);
+      window.removeEventListener('popstate', handleRouteChange);
     };
   }, []);
 
-  const handleNavigate = (page: 'licenses' | 'finance') => {
+  const handleNavigate = (page: AdminPageRoute) => {
     setCurrentPage(page);
-    window.location.hash = page === 'finance' ? '#finance' : '#licenses';
+    window.location.hash = `#/${page}`;
   };
 
   const handleToggleTheme = () => {
@@ -84,9 +97,22 @@ export const App: React.FC = () => {
       />
       <main>
         {currentPage === 'licenses' ? (
-          <DashboardPage onNavigateToFinance={() => handleNavigate('finance')} />
-        ) : (
+          <DashboardPage
+            onCreateInvoice={(clinic) => {
+              setInvoiceClinicKey(clinic.licenseKey);
+              handleNavigate('invoices');
+            }}
+          />
+        ) : currentPage === 'backups' ? (
+          <BackupTrackerPage onBackToLicenses={() => handleNavigate('licenses')} />
+        ) : currentPage === 'amc' ? (
+          <AmcTrackerPage onBackToLicenses={() => handleNavigate('licenses')} />
+        ) : currentPage === 'finance' ? (
           <FinanceTrackerPage onBackToLicenses={() => handleNavigate('licenses')} />
+        ) : currentPage === 'invoices' ? (
+          <InvoiceTrackerPage initialLicenseKey={invoiceClinicKey} />
+        ) : (
+          <SettingsPage />
         )}
       </main>
     </div>

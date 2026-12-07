@@ -1,8 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { X, KeyRound, Copy, Check, MessageSquare, Sparkles, Loader2, Download, ShieldCheck, Plus, Calendar, Tag, Clock, CreditCard } from 'lucide-react';
+import { X, KeyRound, Copy, Check, MessageSquare, Sparkles, Loader2, Clock, ExternalLink, Infinity as InfinityIcon, ArrowLeft, ArrowRight } from 'lucide-react';
 import { licenseService, DEFAULT_CATEGORIES } from '../services/licenseService';
-import { decodeLicensePayload } from '../services/cryptoService';
 import { ClinicLicense } from '../types/license';
+
+function addDaysToIso(isoDate: string, days: number): string {
+  const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  d.setDate(d.getDate() + days);
+  return d.toISOString().split('T')[0];
+}
 
 interface CreateLicenseModalProps {
   onClose: () => void;
@@ -13,36 +19,39 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
   onClose,
   onCreated,
 }) => {
-  const [activeTab, setActiveTab] = useState<'NEW' | 'IMPORT'>('NEW');
+  const todayIso = new Date().toISOString().split('T')[0];
 
-  // Dynamic Categories & Setup Date
+  // Dynamic Categories & Plan / Setup Date
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
   const [category, setCategory] = useState<string>('DENTAL HMS');
   const [showAddCategory, setShowAddCategory] = useState<boolean>(false);
   const [newCategoryName, setNewCategoryName] = useState<string>('');
   const [addingCategory, setAddingCategory] = useState<boolean>(false);
-  const [setupDate, setSetupDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [setupDate, setSetupDate] = useState<string>(todayIso);
 
-  // Form states for new license
+  const [step, setStep] = useState<'CHOOSE_PLAN' | 'FORM' | 'SUCCESS'>('CHOOSE_PLAN');
+  const [planType, setPlanType] = useState<'LIFETIME' | 'TRIAL'>('LIFETIME');
+  const [planStartDate, setPlanStartDate] = useState<string>(todayIso);
+  const [planEndDate, setPlanEndDate] = useState<string>(() => addDaysToIso(todayIso, 15));
+  const [includeAmc, setIncludeAmc] = useState<boolean>(false);
+
+  // Column 1: Client Details
   const [clinicName, setClinicName] = useState('');
   const [doctorName, setDoctorName] = useState('');
   const [phone, setPhone] = useState('');
-  const [city, setCity] = useState('');
   const [clinicEmail, setClinicEmail] = useState('');
+  const [stateName, setStateName] = useState('');
+  const [city, setCity] = useState('');
+  const [pinCode, setPinCode] = useState('');
+  const [customMessage, setCustomMessage] = useState('');
+  const [paymentReceiptLink, setPaymentReceiptLink] = useState('');
+
+  // Column 2: Software Details
   const [softwareCost, setSoftwareCost] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<'PAID' | 'PENDING'>('PAID');
+  const [paymentMode, setPaymentMode] = useState('UPI');
+  const [invoiceDetails, setInvoiceDetails] = useState('');
   const [machineId, setMachineId] = useState('');
-  const [notes, setNotes] = useState('');
-
-  // Form states for importing existing key
-  const [importKeyInput, setImportKeyInput] = useState('');
-  const [importDoctorName, setImportDoctorName] = useState('');
-  const [importPhone, setImportPhone] = useState('');
-  const [importCity, setImportCity] = useState('');
-  const [importClinicEmail, setImportClinicEmail] = useState('');
-  const [importSoftwareCost, setImportSoftwareCost] = useState('');
-  const [importPaymentStatus, setImportPaymentStatus] = useState<'PAID' | 'PENDING'>('PAID');
-  const [importNotes, setImportNotes] = useState('');
 
   const [generating, setGenerating] = useState(false);
   const [createdClinic, setCreatedClinic] = useState<ClinicLicense | null>(null);
@@ -79,15 +88,25 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
     }
   };
 
-  // Auto-decode existing key if pasting in import tab
-  const decodedImportPayload = importKeyInput.trim()
-    ? decodeLicensePayload(importKeyInput.trim())
-    : null;
+  const handleSelectPlan = (nextPlan: 'LIFETIME' | 'TRIAL') => {
+    setPlanType(nextPlan);
+    if (nextPlan === 'TRIAL') {
+      setPaymentStatus('PENDING');
+      setPaymentMode('FREE TRIAL');
+      const start = planStartDate || todayIso;
+      setPlanStartDate(start);
+      setPlanEndDate(addDaysToIso(start, 15));
+    } else {
+      setPaymentStatus('PAID');
+      if (paymentMode === 'FREE TRIAL') setPaymentMode('UPI');
+    }
+    setStep('FORM');
+  };
 
   const handleCreateNew = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!clinicName.trim() || !doctorName.trim() || !machineId.trim()) {
-      alert('Please fill in Clinic Name, Doctor Name, and Server Machine ID.');
+      alert('Please fill in Clinic / Hospital Name, Client Name, and Server Machine ID.');
       return;
     }
 
@@ -103,54 +122,68 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
       return;
     }
 
+    const amcStart = setupDate || todayIso;
+    const amcEndDateObj = new Date(amcStart);
+    if (!Number.isNaN(amcEndDateObj.getTime())) {
+      amcEndDateObj.setFullYear(amcEndDateObj.getFullYear() + 1);
+    }
+    const amcEnd = amcEndDateObj.toISOString().split('T')[0];
+
     setGenerating(true);
     try {
       const result = await licenseService.createClinic({
         clinicName,
         doctorName,
         phone,
+        state: stateName,
         city,
+        pinCode,
         clinicEmail,
-        softwareCost,
+        customMessage,
+        paymentReceiptLink: planType === 'LIFETIME' ? paymentReceiptLink : '',
+        softwareCost: planType === 'LIFETIME' ? softwareCost : '',
         paymentStatus,
+        paymentMode,
         category,
         setupDate,
         machineId,
-        notes,
+        invoiceDetails,
+        notes: invoiceDetails,
+        planType,
+        planStartDate,
+        planEndDate: planType === 'TRIAL' ? planEndDate : undefined,
+        ...(planType === 'LIFETIME' && includeAmc
+          ? {
+              amcDetails: {
+                enabled: true,
+                amount: 1999,
+                startDate: amcStart,
+                endDate: amcEnd,
+                paymentStatus,
+                paymentMode,
+                paymentReceiptLink,
+                renewalHistory: [
+                  {
+                    id: `amc_${Date.now()}`,
+                    startDate: amcStart,
+                    endDate: amcEnd,
+                    amount: 1999,
+                    paymentStatus,
+                    paymentMode,
+                    paymentReceiptLink,
+                    paidAt: todayIso,
+                    notes: invoiceDetails || 'Initial 1-Year Paid AMC',
+                  },
+                ],
+              },
+            }
+          : {}),
       });
       setCreatedClinic(result);
+      setStep('SUCCESS');
       onCreated(result);
     } catch (err: any) {
       alert(err.message || 'Error creating license.');
-    } finally {
-      setGenerating(false);
-    }
-  };
-
-  const handleImportExisting = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!decodedImportPayload) {
-      alert('Please paste a valid license key starting with DHMS-LIC or MEDFLOW-LIC.');
-      return;
-    }
-
-    setGenerating(true);
-    try {
-      const result = await licenseService.importExistingLicense(importKeyInput.trim(), {
-        doctorName: importDoctorName || 'Clinic Doctor',
-        phone: importPhone,
-        city: importCity,
-        clinicEmail: importClinicEmail,
-        softwareCost: importSoftwareCost,
-        paymentStatus: importPaymentStatus,
-        category,
-        setupDate,
-        notes: importNotes,
-      });
-      setCreatedClinic(result);
-      onCreated(result);
-    } catch (err: any) {
-      alert(err.message || 'Error importing license.');
     } finally {
       setGenerating(false);
     }
@@ -166,8 +199,11 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
 
   const getWhatsAppMessage = (): string => {
     if (!createdClinic) return '';
-    const prod = createdClinic.category || 'HMS Software';
-    return `Hello ${createdClinic.doctorName},\n\nThank you for choosing ${prod}! Here is your permanent Lifetime License Key for ${createdClinic.clinicName}:\n\n*Server Machine ID:* ${createdClinic.machineId}\n*License Key:*\n${createdClinic.licenseKey}\n\n*Instructions:*\n1. Open ${prod} on your Main Clinic Server PC.\n2. Paste this License Key into the activation box and click "Verify & Activate Lifetime License".\n3. Your clinic will be activated permanently with unlimited doctor and staff access across your local LAN.`;
+    const prod = createdClinic.category || 'DENTAL HMS';
+    const planLabel = createdClinic.planType === 'TRIAL'
+      ? `15-Day Free Trial (Valid until ${createdClinic.developerSettings?.planEndDate || '15 days'})`
+      : 'Lifetime Plan';
+    return `Hello ${createdClinic.doctorName},\n\nThank you for choosing ${prod}! Here is your ${planLabel} License Key for ${createdClinic.clinicName}:\n\n*Server Machine ID:* ${createdClinic.machineId}\n*License Key:*\n${createdClinic.licenseKey}\n\n*Instructions:*\n1. Open ${prod} on your Main Clinic Server PC.\n2. Paste this License Key into the activation box and click "Verify & Activate License".\n3. Your clinic will be activated across your local LAN.`;
   };
 
   const handleCopyWhatsAppMsg = () => {
@@ -179,21 +215,30 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
 
   return (
     <div className="modal-backdrop">
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        className={`modal-card ${step === 'FORM' ? 'modal-card-wide' : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Modal Header */}
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div className="modal-icon-badge">
-              <KeyRound size={20} color="#ffffff" />
+              <KeyRound size={19} color="#ffffff" />
             </div>
             <div>
               <h3 className="modal-heading">
-                {activeTab === 'NEW' ? 'Issue Lifetime License Key' : 'Import Existing License Key'}
+                {step === 'CHOOSE_PLAN'
+                  ? 'Select License Plan Type'
+                  : step === 'FORM'
+                    ? planType === 'TRIAL'
+                      ? 'Issue 15-Day Free Trial Key'
+                      : 'Issue Lifetime License Key'
+                    : 'License Key Generated'}
               </h3>
               <p className="modal-sub">
-                {activeTab === 'NEW'
-                  ? 'Generate a hardware-locked lifetime license for a clinic'
-                  : 'Register a previously generated key into Cloud Admin to manage & revoke'}
+                {step === 'CHOOSE_PLAN'
+                  ? 'Choose whether to activate a 15-day free trial or a lifetime plan'
+                  : 'Register client details, software configuration & hardware-bound license key'}
               </p>
             </div>
           </div>
@@ -202,143 +247,341 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
           </button>
         </div>
 
-        {/* Tab Switcher if not yet created */}
-        {!createdClinic && (
-          <div className="tab-switcher">
+        {/* Step 0: Choose Plan Type */}
+        {step === 'CHOOSE_PLAN' ? (
+          <div className="choose-plan-wrap">
             <button
               type="button"
-              className={`tab-btn ${activeTab === 'NEW' ? 'active' : ''}`}
-              onClick={() => setActiveTab('NEW')}
+              onClick={() => handleSelectPlan('TRIAL')}
+              className="choose-plan-card choose-trial"
             >
-              <Sparkles size={14} />
-              <span>Issue New License</span>
+              <div className="choose-plan-icon trial-icon">
+                <Clock size={24} />
+              </div>
+              <div className="choose-plan-info">
+                <div className="choose-plan-title">15-Day Free Trial</div>
+                <div className="choose-plan-desc">
+                  Start a 15-day evaluation with configurable start &amp; end dates. No payment receipt required.
+                </div>
+              </div>
+              <ArrowRight size={18} className="choose-plan-arrow" />
             </button>
+
             <button
               type="button"
-              className={`tab-btn ${activeTab === 'IMPORT' ? 'active' : ''}`}
-              onClick={() => setActiveTab('IMPORT')}
+              onClick={() => handleSelectPlan('LIFETIME')}
+              className="choose-plan-card choose-lifetime"
             >
-              <Download size={14} />
-              <span>Import Existing Key</span>
+              <div className="choose-plan-icon lifetime-icon">
+                <InfinityIcon size={24} />
+              </div>
+              <div className="choose-plan-info">
+                <div className="choose-plan-title">Lifetime Plan</div>
+                <div className="choose-plan-desc">
+                  Full permanent license with software cost, payment mode, invoice &amp; Google Drive receipt link.
+                </div>
+              </div>
+              <ArrowRight size={18} className="choose-plan-arrow" />
             </button>
           </div>
-        )}
-
-        {/* Step 1: Form Input */}
-        {!createdClinic ? (
-          activeTab === 'NEW' ? (
-            <form onSubmit={handleCreateNew} className="modal-form">
-              <div className="form-grid-2">
-                <div>
-                  <label className="form-label">
-                    <span>Clinic / Hospital Name</span>
-                    <span style={{ color: '#ef4444' }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Apex Dental Hospital"
-                    className="form-input"
-                    value={clinicName}
-                    onChange={(e) => setClinicName(e.target.value)}
-                  />
-                </div>
-
-                <div>
-                  <label className="form-label">
-                    <span>Primary Doctor (Owner)</span>
-                    <span style={{ color: '#ef4444' }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Dr. Ramesh Sharma"
-                    className="form-input"
-                    value={doctorName}
-                    onChange={(e) => setDoctorName(e.target.value)}
-                  />
-                </div>
+        ) : step === 'FORM' ? (
+          <form onSubmit={handleCreateNew} className="modal-form">
+            {/* Compact Selected Plan Bar */}
+            <div className="plan-bar">
+              <div className="plan-toggle-wrap">
+                <button
+                  type="button"
+                  onClick={() => setStep('CHOOSE_PLAN')}
+                  className="plan-back-btn"
+                >
+                  <ArrowLeft size={13} />
+                  <span>Change Plan</span>
+                </button>
+                <span className={`plan-chip ${planType === 'TRIAL' ? 'active-trial' : 'active-lifetime'}`} style={{ cursor: 'default' }}>
+                  {planType === 'TRIAL' ? <Clock size={13} /> : <InfinityIcon size={14} />}
+                  <span>{planType === 'TRIAL' ? '15-Day Free Trial' : 'Lifetime Plan'}</span>
+                </span>
               </div>
 
-              <div className="form-grid-2">
-                <div>
-                  <label className="form-label">WhatsApp / Contact Mobile</label>
+              {planType === 'LIFETIME' && (
+                <label className="plan-date-field" style={{ cursor: 'pointer', color: 'var(--color-heading)' }}>
                   <input
-                    type="tel"
-                    placeholder="+91 9876543210"
-                    className="form-input"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    type="checkbox"
+                    checked={includeAmc}
+                    onChange={(e) => setIncludeAmc(e.target.checked)}
+                    style={{ width: '15px', height: '15px', accentColor: '#10b981', cursor: 'pointer' }}
                   />
-                </div>
+                  <span>Include 1-Year Paid AMC (₹1,999)</span>
+                </label>
+              )}
 
-                <div>
-                  <label className="form-label">City / State</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Mumbai, MH"
-                    className="form-input"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="form-label">Clinic Email (Optional)</label>
-                <input
-                  type="email"
-                  placeholder="e.g. clinic@gmail.com"
-                  className="form-input"
-                  value={clinicEmail}
-                  onChange={(e) => setClinicEmail(e.target.value)}
-                />
-                <span className="form-hint">For clinic records and correspondence</span>
-              </div>
-
-              <div className="form-grid-2">
-                <div>
-                  <label className="form-label">Software Cost (₹) (Internal)</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 25,000"
-                    className="form-input"
-                    value={softwareCost}
-                    onChange={(e) => setSoftwareCost(e.target.value)}
-                  />
-                  <span className="form-hint">Internal vendor selling price for tracking</span>
-                </div>
-
-                <div>
-                  <label className="form-label">
-                    <span>Payment Status</span>
-                    <span style={{ color: '#ef4444' }}>*</span>
+              {planType === 'TRIAL' && (
+                <div className="plan-dates-inline">
+                  <label className="plan-date-field">
+                    <span>Start:</span>
+                    <input
+                      type="date"
+                      value={planStartDate}
+                      onChange={(e) => {
+                        const nextStart = e.target.value;
+                        setPlanStartDate(nextStart);
+                        setPlanEndDate(addDaysToIso(nextStart, 15));
+                      }}
+                      className="form-input form-input-xs"
+                    />
                   </label>
-                  <div className="payment-toggle-group">
-                    <button
-                      type="button"
-                      className={`payment-toggle-btn ${paymentStatus === 'PAID' ? 'active-paid' : ''}`}
-                      onClick={() => setPaymentStatus('PAID')}
-                    >
-                      <Check size={14} />
-                      <span>PAID</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`payment-toggle-btn ${paymentStatus === 'PENDING' ? 'active-pending' : ''}`}
-                      onClick={() => setPaymentStatus('PENDING')}
-                    >
-                      <Clock size={14} />
-                      <span>PENDING</span>
-                    </button>
+                  <label className="plan-date-field">
+                    <span>End:</span>
+                    <input
+                      type="date"
+                      value={planEndDate}
+                      onChange={(e) => setPlanEndDate(e.target.value)}
+                      className="form-input form-input-xs"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {/* 2-Column Main Body */}
+            <div className="two-col-layout">
+              {/* COLUMN 1: CLIENT DETAILS */}
+              <div className="col-panel">
+                <div className="col-panel-title">1. Client Details</div>
+
+                <div className="form-grid-2">
+                  <div>
+                    <label className="form-label">
+                      <span>Clinic / Hospital Name</span>
+                      <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Apex Dental Hospital"
+                      className="form-input"
+                      value={clinicName}
+                      onChange={(e) => setClinicName(e.target.value)}
+                    />
                   </div>
-                  <span className="form-hint">Track collected vs pending revenue</span>
+                  <div>
+                    <label className="form-label">
+                      <span>Client Name</span>
+                      <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Dr. Ramesh Sharma"
+                      className="form-input"
+                      value={doctorName}
+                      onChange={(e) => setDoctorName(e.target.value)}
+                    />
+                  </div>
                 </div>
+
+                <div className="form-grid-2">
+                  <div>
+                    <label className="form-label">Mobile Number</label>
+                    <input
+                      type="tel"
+                      placeholder="+91 9876543210"
+                      className="form-input"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="form-label">Email Address</label>
+                    <input
+                      type="email"
+                      placeholder="clinic@gmail.com"
+                      className="form-input"
+                      value={clinicEmail}
+                      onChange={(e) => setClinicEmail(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="form-grid-3">
+                  <div>
+                    <label className="form-label">State</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Maharashtra"
+                      className="form-input"
+                      value={stateName}
+                      onChange={(e) => setStateName(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="form-label">City</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Mumbai"
+                      className="form-input"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="form-label">PIN Code</label>
+                    <input
+                      type="text"
+                      placeholder="400001"
+                      className="form-input"
+                      value={pinCode}
+                      onChange={(e) => setPinCode(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="form-label">Custom Message (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="Optional message from activation request"
+                    className="form-input"
+                    value={customMessage}
+                    onChange={(e) => setCustomMessage(e.target.value)}
+                  />
+                </div>
+
+                {planType === 'LIFETIME' && (
+                  <div>
+                    <label className="form-label">
+                      <span>Payment Receipt Link (Private Google Drive)</span>
+                    </label>
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                      <input
+                        type="url"
+                        placeholder="https://drive.google.com/file/d/... (Restricted — Only You)"
+                        className="form-input"
+                        value={paymentReceiptLink}
+                        onChange={(e) => setPaymentReceiptLink(e.target.value)}
+                      />
+                      {paymentReceiptLink.trim() && (
+                        <a
+                          href={paymentReceiptLink.trim()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn-open-link"
+                          title="Open receipt link in new tab"
+                        >
+                          <ExternalLink size={14} />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
-              <div className="form-grid-2">
+              {/* COLUMN 2: SOFTWARE DETAILS */}
+              <div className="col-panel">
+                <div className="col-panel-title">2. Software Details</div>
+
+                {planType === 'LIFETIME' && (
+                  <>
+                    <div className="form-grid-2">
+                      <div>
+                        <label className="form-label">Software Cost (₹)</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. 25,000"
+                          className="form-input"
+                          value={softwareCost}
+                          onChange={(e) => setSoftwareCost(e.target.value)}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="form-label">
+                          <span>Payment Status</span>
+                          <span style={{ color: '#ef4444' }}>*</span>
+                        </label>
+                        <div className="payment-toggle-group">
+                          <button
+                            type="button"
+                            className={`payment-toggle-btn ${paymentStatus === 'PAID' ? 'active-paid' : ''}`}
+                            onClick={() => setPaymentStatus('PAID')}
+                          >
+                            <Check size={13} />
+                            <span>PAID</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={`payment-toggle-btn ${paymentStatus === 'PENDING' ? 'active-pending' : ''}`}
+                            onClick={() => setPaymentStatus('PENDING')}
+                          >
+                            <Clock size={13} />
+                            <span>PENDING</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="form-grid-2">
+                      <div>
+                        <label className="form-label">Payment Mode</label>
+                        <select
+                          className="form-input form-select"
+                          value={paymentMode}
+                          onChange={(e) => setPaymentMode(e.target.value)}
+                        >
+                          <option value="UPI">UPI / QR</option>
+                          <option value="BANK TRANSFER">Bank Transfer (NEFT/IMPS)</option>
+                          <option value="CASH">Cash</option>
+                          <option value="CARD">Card</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="form-label">
+                          <span>Setup / Installed Date</span>
+                          <span style={{ color: '#ef4444' }}>*</span>
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          className="form-input"
+                          value={setupDate}
+                          onChange={(e) => setSetupDate(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {planType === 'LIFETIME' && (
+                <label className="plan-date-field" style={{ cursor: 'pointer', color: 'var(--color-heading)' }}>
+                  <input
+                    type="checkbox"
+                    checked={includeAmc}
+                    onChange={(e) => setIncludeAmc(e.target.checked)}
+                    style={{ width: '15px', height: '15px', accentColor: '#10b981', cursor: 'pointer' }}
+                  />
+                  <span>Include 1-Year Paid AMC (₹1,999)</span>
+                </label>
+              )}
+
+              {planType === 'TRIAL' && (
+                  <div>
+                    <label className="form-label">
+                      <span>Software Setup / Installed Date</span>
+                      <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      className="form-input"
+                      value={setupDate}
+                      onChange={(e) => setSetupDate(e.target.value)}
+                    />
+                  </div>
+                )}
+
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
                     <label className="form-label" style={{ margin: 0 }}>
                       <span>Software Category / Type</span>
                       <span style={{ color: '#ef4444' }}>*</span>
@@ -378,7 +621,7 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
                       <input
                         type="text"
                         autoFocus
-                        placeholder="e.g. MEDFLOW HMS"
+                        placeholder="e.g. AYUSH HMS"
                         className="form-input"
                         style={{ textTransform: 'uppercase' }}
                         value={newCategoryName}
@@ -407,276 +650,79 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
                       </button>
                     </div>
                   )}
-                  <span className="form-hint">Default: DENTAL HMS. New categories are saved in UPPERCASE in Firebase.</span>
+                </div>
+
+                <div>
+                  <label className="form-label">Internal Note & Invoice Details</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Invoice #2026-104, UTR / Internal remarks"
+                    className="form-input"
+                    value={invoiceDetails}
+                    onChange={(e) => setInvoiceDetails(e.target.value)}
+                  />
                 </div>
 
                 <div>
                   <label className="form-label">
-                    <span>Software Setup / Install Date</span>
+                    <span>Server Machine ID (From Clinic Server PC)</span>
                     <span style={{ color: '#ef4444' }}>*</span>
                   </label>
                   <input
-                    type="date"
+                    type="text"
                     required
-                    className="form-input"
-                    value={setupDate}
-                    onChange={(e) => setSetupDate(e.target.value)}
-                  />
-                  <span className="form-hint">Defaults to today; adjust if installed earlier</span>
-                </div>
-              </div>
-
-              <div>
-                <label className="form-label">
-                  <span>Server Machine ID (From Clinic Server PC)</span>
-                  <span style={{ color: '#ef4444' }}>*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder={category.toLowerCase().includes('medflow') ? 'MFMS-XXXX-XXXX-XXXX-XXXX' : 'DHMS-XXXX-XXXX-XXXX-XXXX'}
-                  className="form-input font-mono"
-                  value={machineId}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setMachineId(val);
-                    const upper = val.trim().toUpperCase();
-                    if (upper.startsWith('MFMS-')) {
-                      const medflowCat = categories.find((c) => c.toUpperCase().includes('MEDFLOW'));
-                      if (medflowCat) setCategory(medflowCat);
-                    } else if (upper.startsWith('DHMS-')) {
-                      const dentalCat = categories.find((c) => c.toUpperCase().includes('DENTAL'));
-                      if (dentalCat) setCategory(dentalCat);
-                    }
-                  }}
-                />
-                <span className="form-hint">
-                  Client provides this Machine ID from their {category || 'HMS'} Server activation screen.
-                </span>
-              </div>
-
-              <div>
-                <label className="form-label">Internal Notes / Invoice # (Optional)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Invoice #2026-104, Paid via UPI"
-                  className="form-input"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                />
-              </div>
-
-              <div className="modal-actions">
-                <button type="button" onClick={onClose} className="btn-cancel">
-                  Cancel
-                </button>
-                <button type="submit" disabled={generating} className="btn-submit">
-                  {generating ? (
-                    <>
-                      <Loader2 size={16} className="btn-spin" />
-                      <span>Generating & Signing Key...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles size={16} />
-                      <span>Generate Lifetime License</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          ) : (
-            /* Import Existing Form */
-            <form onSubmit={handleImportExisting} className="modal-form">
-              <div>
-                <label className="form-label">
-                  <span>Paste Existing Lifetime License Key</span>
-                  <span style={{ color: '#ef4444' }}>*</span>
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  placeholder="DHMS-LIC.eyJjbGluaWNOYW1lIjoiRGVudGFsIEhvc3BpdGFsIE1hc3RlciIs..."
-                  className="form-textarea font-mono"
-                  value={importKeyInput}
-                  onChange={(e) => setImportKeyInput(e.target.value)}
-                />
-                <span className="form-hint">
-                  Paste any existing key previously created. The system will decode and link it to Firebase.
-                </span>
-              </div>
-
-              {decodedImportPayload && (
-                <div className="decoded-preview-box">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
-                    <ShieldCheck size={16} color="#10b981" />
-                    <span style={{ fontSize: '0.80rem', fontWeight: 800, color: '#10b981' }}>
-                      Valid License Key Detected
-                    </span>
-                  </div>
-                  <div className="decoded-grid">
-                    <div>
-                      <span className="decoded-lbl">Clinic Name:</span>
-                      <strong className="decoded-val">{decodedImportPayload.clinicName}</strong>
-                    </div>
-                    <div>
-                      <span className="decoded-lbl">Machine ID:</span>
-                      <strong className="decoded-val font-mono">{decodedImportPayload.machineId}</strong>
-                    </div>
-                    <div>
-                      <span className="decoded-lbl">Plan Type:</span>
-                      <strong className="decoded-val">{decodedImportPayload.planType}</strong>
-                    </div>
-                    <div>
-                      <span className="decoded-lbl">Issued Date:</span>
-                      <strong className="decoded-val">{decodedImportPayload.issuedAt}</strong>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="form-grid-2">
-                <div>
-                  <label className="form-label">Doctor Name (Optional)</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Dr. Ramesh Sharma"
-                    className="form-input"
-                    value={importDoctorName}
-                    onChange={(e) => setImportDoctorName(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label className="form-label">Contact Phone (Optional)</label>
-                  <input
-                    type="tel"
-                    placeholder="+91 9876543210"
-                    className="form-input"
-                    value={importPhone}
-                    onChange={(e) => setImportPhone(e.target.value)}
+                    placeholder={category.toLowerCase().includes('medflow') ? 'MFMS-XXXX-XXXX-XXXX-XXXX' : 'DHMS-XXXX-XXXX-XXXX-XXXX'}
+                    className="form-input font-mono"
+                    value={machineId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setMachineId(val);
+                      const upper = val.trim().toUpperCase();
+                      if (upper.startsWith('MFMS-')) {
+                        const medflowCat = categories.find((c) => c.toUpperCase().includes('MEDFLOW'));
+                        if (medflowCat) setCategory(medflowCat);
+                      } else if (upper.startsWith('DHMS-')) {
+                        const dentalCat = categories.find((c) => c.toUpperCase().includes('DENTAL'));
+                        if (dentalCat) setCategory(dentalCat);
+                      }
+                    }}
                   />
                 </div>
               </div>
+            </div>
 
-              <div className="form-grid-2">
-                <div>
-                  <label className="form-label">City / State (Optional)</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Mumbai, MH"
-                    className="form-input"
-                    value={importCity}
-                    onChange={(e) => setImportCity(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label className="form-label">Clinic Email (Optional)</label>
-                  <input
-                    type="email"
-                    placeholder="e.g. clinic@gmail.com"
-                    className="form-input"
-                    value={importClinicEmail}
-                    onChange={(e) => setImportClinicEmail(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="form-grid-2">
-                <div>
-                  <label className="form-label">Software Cost (₹) (Internal)</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 25,000"
-                    className="form-input"
-                    value={importSoftwareCost}
-                    onChange={(e) => setImportSoftwareCost(e.target.value)}
-                  />
-                </div>
-
-                <div>
-                  <label className="form-label">
-                    <span>Payment Status</span>
-                    <span style={{ color: '#ef4444' }}>*</span>
-                  </label>
-                  <div className="payment-toggle-group">
-                    <button
-                      type="button"
-                      className={`payment-toggle-btn ${importPaymentStatus === 'PAID' ? 'active-paid' : ''}`}
-                      onClick={() => setImportPaymentStatus('PAID')}
-                    >
-                      <Check size={14} />
-                      <span>PAID</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`payment-toggle-btn ${importPaymentStatus === 'PENDING' ? 'active-pending' : ''}`}
-                      onClick={() => setImportPaymentStatus('PENDING')}
-                    >
-                      <Clock size={14} />
-                      <span>PENDING</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="form-label">Software Category / Type</label>
-                <select
-                  className="form-input form-select"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                >
-                  {categories.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="form-label">Setup / Installation Date</label>
-                <input
-                  type="date"
-                  className="form-input"
-                  value={setupDate}
-                  onChange={(e) => setSetupDate(e.target.value)}
-                />
-              </div>
-
-              <div className="modal-actions">
-                <button type="button" onClick={onClose} className="btn-cancel">
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={generating || !decodedImportPayload}
-                  className="btn-submit"
-                >
-                  {generating ? (
-                    <>
-                      <Loader2 size={16} className="btn-spin" />
-                      <span>Registering in Cloud...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Download size={16} />
-                      <span>Register & Link to Cloud Admin</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          )
-        ) : (
+            <div className="modal-actions">
+              <button type="button" onClick={onClose} className="btn-cancel">
+                Cancel
+              </button>
+              <button type="submit" disabled={generating} className="btn-submit">
+                {generating ? (
+                  <>
+                    <Loader2 size={16} className="btn-spin" />
+                    <span>Generating & Signing Key...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles size={16} />
+                    <span>Generate License Key</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        ) : createdClinic ? (
           /* Step 2: Key Generated / Registered Success View */
           <div className="success-view">
             <div className="success-banner">
               <Sparkles size={24} color="#10b981" />
               <div>
-                <h4 className="success-title">Lifetime License Registered in Cloud!</h4>
+                <h4 className="success-title">
+                  {createdClinic.planType === 'TRIAL'
+                    ? '15-Day Free Trial License Registered in Cloud!'
+                    : 'Lifetime License Registered in Cloud!'}
+                </h4>
                 <p className="success-desc">
-                  This license is now tracked live in Google Firebase. You can suspend, activate, or push developer commands remotely.
+                  This license is now tracked live in Google Firebase. You can suspend, activate, or manage plans remotely.
                 </p>
               </div>
             </div>
@@ -684,7 +730,11 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
             {/* License Key Box */}
             <div className="key-box">
               <div className="key-box-header">
-                <span className="key-box-title">Cryptographic Lifetime License Key</span>
+                <span className="key-box-title">
+                  {createdClinic.planType === 'TRIAL'
+                    ? 'Cryptographic 15-Day Trial License Key'
+                    : 'Cryptographic Lifetime License Key'}
+                </span>
                 <button
                   type="button"
                   onClick={handleCopyKey}
@@ -737,7 +787,7 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
               </button>
             </div>
           </div>
-        )}
+        ) : null}
       </div>
 
       <style>{`
@@ -756,16 +806,144 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
         .modal-card {
           width: 100%;
           max-width: 600px;
-          max-height: 92vh;
+          max-height: 94vh;
           overflow-y: auto;
           background-color: var(--color-surface);
           border: 1px solid var(--color-border);
           border-radius: var(--radius-xl);
-          padding: 24px;
+          padding: 20px 22px;
           display: flex;
           flex-direction: column;
-          gap: 16px;
+          gap: 12px;
           box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+        }
+
+        .modal-card-wide {
+          max-width: 980px;
+          padding: 16px 22px;
+          gap: 10px;
+        }
+
+        .plan-bar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 10px;
+          padding: 8px 12px;
+          border-radius: 10px;
+          border: 1px solid var(--color-border);
+          background-color: var(--color-surface-secondary);
+        }
+
+        .plan-toggle-wrap {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+
+        .plan-bar-label {
+          font-size: 0.74rem;
+          font-weight: 800;
+          color: var(--color-heading);
+          margin-right: 4px;
+        }
+
+        .plan-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          height: 30px;
+          padding: 0 12px;
+          border-radius: 999px;
+          border: 1px solid var(--color-border);
+          background: var(--color-surface);
+          color: var(--color-text-secondary);
+          font-size: 0.74rem;
+          font-weight: 700;
+          cursor: pointer;
+          transition: all 0.15s ease;
+        }
+
+        .plan-chip.active-trial {
+          border-color: #f59e0b;
+          background: rgba(245, 158, 11, 0.14);
+          color: #f59e0b;
+        }
+
+        .plan-chip.active-lifetime {
+          border-color: #10b981;
+          background: rgba(16, 185, 129, 0.14);
+          color: #10b981;
+        }
+
+        .plan-dates-inline {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+
+        .plan-date-field {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          font-size: 0.72rem;
+          font-weight: 700;
+          color: var(--color-text-secondary);
+        }
+
+        .form-input-xs {
+          height: 28px !important;
+          padding: 0 8px !important;
+          font-size: 0.74rem !important;
+          width: auto !important;
+        }
+
+        .two-col-layout {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 14px;
+        }
+
+        .col-panel {
+          border: 1px solid var(--color-border);
+          background-color: var(--color-surface-secondary);
+          border-radius: 12px;
+          padding: 12px 14px;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+
+        .col-panel-title {
+          font-size: 0.74rem;
+          font-weight: 800;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+          color: var(--color-primary);
+          border-bottom: 1px solid var(--color-border);
+          padding-bottom: 5px;
+          margin-bottom: 2px;
+        }
+
+        .btn-open-link {
+          width: 34px;
+          height: 34px;
+          border-radius: 8px;
+          border: 1px solid var(--color-border);
+          background: var(--color-surface);
+          color: var(--color-primary);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+
+        @media (max-width: 820px) {
+          .two-col-layout {
+            grid-template-columns: 1fr;
+          }
         }
 
         .modal-header {
@@ -848,16 +1026,123 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
           box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
         }
 
-        .modal-form {
+        .choose-plan-wrap {
           display: flex;
           flex-direction: column;
           gap: 12px;
+          padding: 4px 0;
+        }
+
+        .choose-plan-card {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          padding: 16px 18px;
+          border-radius: 12px;
+          border: 1px solid var(--color-border);
+          background: var(--color-surface-secondary);
+          text-align: left;
+          cursor: pointer;
+          transition: all 0.16s ease;
+        }
+
+        .choose-plan-card.choose-trial:hover {
+          border-color: #f59e0b;
+          background: rgba(245, 158, 11, 0.08);
+          transform: translateY(-1px);
+        }
+
+        .choose-plan-card.choose-lifetime:hover {
+          border-color: #10b981;
+          background: rgba(16, 185, 129, 0.08);
+          transform: translateY(-1px);
+        }
+
+        .choose-plan-icon {
+          width: 46px;
+          height: 46px;
+          border-radius: 12px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+
+        .trial-icon {
+          background: rgba(245, 158, 11, 0.15);
+          color: #f59e0b;
+        }
+
+        .lifetime-icon {
+          background: rgba(16, 185, 129, 0.15);
+          color: #10b981;
+        }
+
+        .choose-plan-info {
+          flex: 1;
+          min-width: 0;
+        }
+
+        .choose-plan-title {
+          font-size: 0.96rem;
+          font-weight: 800;
+          color: var(--color-heading);
+          margin-bottom: 3px;
+        }
+
+        .choose-plan-desc {
+          font-size: 0.75rem;
+          color: var(--color-text-secondary);
+          line-height: 1.4;
+        }
+
+        .choose-plan-arrow {
+          color: var(--color-text-muted);
+          flex-shrink: 0;
+        }
+
+        .plan-back-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          height: 30px;
+          padding: 0 10px;
+          border-radius: 8px;
+          border: 1px solid var(--color-border);
+          background: var(--color-surface);
+          color: var(--color-text-secondary);
+          font-size: 0.72rem;
+          font-weight: 700;
+          cursor: pointer;
+        }
+
+        .plan-back-btn:hover {
+          color: var(--color-heading);
+          border-color: var(--color-primary);
+        }
+
+        .form-grid-3 {
+          display: grid;
+          grid-template-columns: 1fr 1fr 0.75fr;
+          gap: 8px;
+        }
+
+        @media (max-width: 580px) {
+          .form-grid-3 {
+            grid-template-columns: 1fr;
+          }
+        }
+
+        .modal-form {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
         }
 
         .form-grid-2 {
           display: grid;
           grid-template-columns: 1fr 1fr;
-          gap: 12px;
+          gap: 10px;
         }
 
         @media (max-width: 580px) {
@@ -870,28 +1155,28 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
           display: flex;
           align-items: center;
           gap: 4px;
-          font-size: 0.76rem;
+          font-size: 0.73rem;
           font-weight: 700;
           color: var(--color-heading);
-          margin-bottom: 5px;
+          margin-bottom: 4px;
         }
 
         .form-hint {
           display: block;
-          font-size: 0.70rem;
+          font-size: 0.68rem;
           color: var(--color-text-muted);
-          margin-top: 4px;
+          margin-top: 3px;
         }
 
         .form-input {
           width: 100%;
-          height: 38px;
-          padding: 0 12px;
+          height: 34px;
+          padding: 0 10px;
           border-radius: 8px;
           border: 1px solid var(--color-border);
           background-color: var(--color-input-background);
           color: var(--color-heading);
-          font-size: 0.82rem;
+          font-size: 0.79rem;
           outline: none;
           box-sizing: border-box;
         }
@@ -899,8 +1184,8 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
         .payment-toggle-group {
           display: flex;
           align-items: center;
-          gap: 8px;
-          height: 38px;
+          gap: 6px;
+          height: 34px;
         }
 
         .payment-toggle-btn {

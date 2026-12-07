@@ -14,7 +14,9 @@ import {
   ExternalLink,
   Trash2,
   Calendar,
-  TrendingUp,
+  Clock,
+  Infinity as InfinityIcon,
+  FileText,
 } from 'lucide-react';
 import { ClinicLicense, LicenseStatus } from '../types/license';
 import { licenseService } from '../services/licenseService';
@@ -26,6 +28,7 @@ import { DeleteLicenseModal } from '../components/DeleteLicenseModal';
 import { ViewKeyModal } from '../components/ViewKeyModal';
 import { ConfirmStatusModal } from '../components/ConfirmStatusModal';
 import { ClinicDetailsModal } from '../components/ClinicDetailsModal';
+import { ManagePlanModal } from '../components/ManagePlanModal';
 import { formatDateTime } from '../utils/dateFormat';
 
 function formatSetupDate(dateStr?: string): string {
@@ -34,16 +37,17 @@ function formatSetupDate(dateStr?: string): string {
 }
 
 interface DashboardPageProps {
-  onNavigateToFinance?: () => void;
+  onCreateInvoice?: (clinic: ClinicLicense) => void;
 }
 
-export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinance }) => {
+export const DashboardPage: React.FC<DashboardPageProps> = ({ onCreateInvoice }) => {
   const [clinics, setClinics] = useState<ClinicLicense[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'SUSPENDED'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'SUSPENDED' | 'TRIAL' | 'LIFETIME'>('ALL');
 
   // Modals state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [managingPlanClinic, setManagingPlanClinic] = useState<ClinicLicense | null>(null);
   const [devSettingsClinic, setDevSettingsClinic] = useState<ClinicLicense | null>(null);
   const [deletingClinic, setDeletingClinic] = useState<ClinicLicense | null>(null);
   const [viewingKeyClinic, setViewingKeyClinic] = useState<ClinicLicense | null>(null);
@@ -112,7 +116,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
       c.city.toLowerCase().includes(q);
 
     const matchesStatus =
-      statusFilter === 'ALL' || c.status === statusFilter;
+      statusFilter === 'ALL' ||
+      (statusFilter === 'TRIAL' && c.planType === 'TRIAL') ||
+      (statusFilter === 'LIFETIME' && c.planType !== 'TRIAL') ||
+      ((statusFilter === 'ACTIVE' || statusFilter === 'SUSPENDED') && c.status === statusFilter);
 
     return matchesSearch && matchesStatus;
   }).sort((a, b) => {
@@ -126,32 +133,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
       {/* 1. Header Bar with Action Button */}
       <div className="dashboard-header">
         <div>
-          <h2 className="dashboard-title">Clinic Deployments & Licenses</h2>
+          <h2 className="dashboard-title">Clinic Licenses</h2>
           <p className="dashboard-subtitle">
-            Manage hardware-bound lifetime licenses, track connected servers, and push remote developer commands.
+            Manage clinic licenses, check connected PCs, and switch between Free Trial and Lifetime plans.
           </p>
         </div>
 
         <div className="header-actions-group">
-          {onNavigateToFinance && (
-            <button
-              type="button"
-              onClick={onNavigateToFinance}
-              className="btn-finance-tracker-action"
-              title="Open Company Financial Operations & Profitability Tracker"
-            >
-              <TrendingUp size={16} />
-              <span>Finance Tracker</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() => setIsCreateOpen(true)}
             className="btn-create-license"
           >
             <Plus size={16} />
-            <span>Issue New Lifetime License</span>
+            <span>Issue New License Key</span>
           </button>
         </div>
       </div>
@@ -193,7 +188,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
             className={`filter-pill ${statusFilter === 'ALL' ? 'active' : ''}`}
           >
             <span>All Clinics</span>
-            <span className="counter-badge">{clinics.length}</span>
+            <span className="counter-badge badge-all">{clinics.length}</span>
           </button>
           <button
             type="button"
@@ -211,6 +206,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
             <span>Suspended</span>
             <span className="counter-badge badge-suspended">{clinics.filter((c) => c.status === 'SUSPENDED').length}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('TRIAL')}
+            className={`filter-pill ${statusFilter === 'TRIAL' ? 'active' : ''}`}
+          >
+            <span>Free Plan</span>
+            <span className="counter-badge badge-trial">{clinics.filter((c) => c.planType === 'TRIAL').length}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('LIFETIME')}
+            className={`filter-pill ${statusFilter === 'LIFETIME' ? 'active' : ''}`}
+          >
+            <span>Lifetime Plan</span>
+            <span className="counter-badge badge-lifetime">{clinics.filter((c) => c.planType !== 'TRIAL').length}</span>
+          </button>
         </div>
       </div>
 
@@ -223,7 +234,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
             <p style={{ margin: '4px 0 0 0', fontSize: '0.80rem', color: 'var(--color-text-secondary)' }}>
               {searchTerm
                 ? 'No clinics match your search query.'
-                : 'Click "Issue New Lifetime License" above to register your first clinic.'}
+                : 'Click "Issue New License Key" above to register your first clinic.'}
             </p>
           </div>
         ) : (
@@ -236,6 +247,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
                 <th style={{ width: '200px' }}>SERVER MACHINE ID</th>
                 <th style={{ width: '115px' }}>LICENSE KEY</th>
                 <th style={{ width: '135px' }}>STATUS</th>
+                <th style={{ width: '150px' }}>MANAGE PLANS</th>
+                <th style={{ width: '96px', textAlign: 'center' }}>INVOICE</th>
                 <th style={{ width: '245px', textAlign: 'right' }}>ACTIONS</th>
               </tr>
             </thead>
@@ -257,7 +270,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
                     <div className="cell-clinic">
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <span className="clinic-name">{clinic.clinicName}</span>
-                        <span className="category-tag">{clinic.category || 'Dental HMS'}</span>
+                        <span className="category-tag">{(clinic.category || 'DENTAL HMS').toUpperCase()}</span>
                       </div>
                       <span className="doctor-sub">
                         {clinic.doctorName} {clinic.city ? `• ${clinic.city}` : ''} {clinic.phone ? `(${clinic.phone})` : ''}
@@ -339,7 +352,46 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
                     </div>
                   </td>
 
-                  {/* 7. Action Buttons (Dev Settings, Suspend/Activate, Delete) */}
+                  {/* 7. Manage Plans */}
+                  <td>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setManagingPlanClinic(clinic);
+                        }}
+                        className={`plan-manage-btn ${clinic.planType === 'TRIAL' ? 'plan-trial' : 'plan-lifetime'}`}
+                        title="Click to change or extend ongoing plan"
+                      >
+                        {clinic.planType === 'TRIAL' ? <Clock size={11} /> : <InfinityIcon size={12} />}
+                        <span>{clinic.planType === 'TRIAL' ? 'FREE TRIAL' : 'LIFETIME'}</span>
+                      </button>
+                      {clinic.planType === 'TRIAL' && clinic.developerSettings?.planEndDate && (
+                        <span style={{ fontSize: '0.66rem', color: '#f59e0b', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                          Ends: {clinic.developerSettings.planEndDate}
+                        </span>
+                      )}
+                    </div>
+                  </td>
+
+                  {/* 8. Create Invoice */}
+                  <td style={{ textAlign: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onCreateInvoice?.(clinic);
+                      }}
+                      className="btn-create-inv-col"
+                      title={`Create Invoice for ${clinic.clinicName}`}
+                    >
+                      <span>Create</span>
+                      <span>Invoice</span>
+                    </button>
+                  </td>
+
+                  {/* 9. Action Buttons (Dev Settings, Suspend/Activate, Delete) */}
                   <td style={{ textAlign: 'right' }}>
                     <div className="actions-row">
                       {/* 1. Developer Settings (contains Director Reset PW) */}
@@ -417,7 +469,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <span className="sr-no-badge">#{index + 1}</span>
                     <h4 className="m-clinic-name">{clinic.clinicName}</h4>
-                    <span className="category-tag">{clinic.category || 'Dental HMS'}</span>
+                    <span className="category-tag">{(clinic.category || 'DENTAL HMS').toUpperCase()}</span>
                   </div>
                   <span className="m-doctor-sub">
                     {clinic.doctorName} {clinic.city ? `• ${clinic.city}` : ''} {clinic.phone ? `(${clinic.phone})` : ''}
@@ -482,6 +534,39 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
                 </button>
               </div>
 
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', fontWeight: 700 }}>Ongoing Plan:</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setManagingPlanClinic(clinic);
+                  }}
+                  className={`plan-manage-btn ${clinic.planType === 'TRIAL' ? 'plan-trial' : 'plan-lifetime'}`}
+                >
+                  {clinic.planType === 'TRIAL' ? <Clock size={11} /> : <InfinityIcon size={12} />}
+                  <span>
+                    {clinic.planType === 'TRIAL'
+                      ? `FREE TRIAL${clinic.developerSettings?.planEndDate ? ` (${clinic.developerSettings.planEndDate})` : ''}`
+                      : 'LIFETIME PLAN'}
+                  </span>
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px' }}>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCreateInvoice?.(clinic);
+                  }}
+                  className="btn-create-inv-mobile"
+                >
+                  <FileText size={12} />
+                  <span>Create Invoice</span>
+                </button>
+              </div>
+
               {/* Action Buttons Grid */}
               <div className="m-card-actions-grid">
                 <button
@@ -539,6 +624,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
         <CreateLicenseModal
           onClose={() => setIsCreateOpen(false)}
           onCreated={() => setIsCreateOpen(false)}
+        />
+      )}
+
+      {managingPlanClinic && (
+        <ManagePlanModal
+          clinic={managingPlanClinic}
+          onClose={() => setManagingPlanClinic(null)}
+          onUpdated={() => setManagingPlanClinic(null)}
         />
       )}
 
@@ -693,6 +786,79 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
           border: 1px solid rgba(245, 158, 11, 0.3);
         }
 
+        .plan-manage-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          height: 26px;
+          padding: 0 10px;
+          border-radius: 999px;
+          font-size: 0.68rem;
+          font-weight: 800;
+          letter-spacing: 0.03em;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: all 0.15s ease;
+        }
+
+        .plan-manage-btn.plan-trial {
+          color: #f59e0b;
+          background-color: rgba(245, 158, 11, 0.12);
+          border: 1px solid rgba(245, 158, 11, 0.35);
+        }
+
+        .plan-manage-btn.plan-trial:hover {
+          background-color: rgba(245, 158, 11, 0.22);
+        }
+
+        .plan-manage-btn.plan-lifetime {
+          color: #10b981;
+          background-color: rgba(16, 185, 129, 0.12);
+          border: 1px solid rgba(16, 185, 129, 0.35);
+        }
+
+        .plan-manage-btn.plan-lifetime:hover {
+          background-color: rgba(16, 185, 129, 0.22);
+        }
+
+        .btn-create-inv-col {
+          display: inline-flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          line-height: 1.15;
+          padding: 5px 11px;
+          border-radius: 8px;
+          border: 1px solid rgba(37, 99, 235, 0.4);
+          background-color: rgba(37, 99, 235, 0.12);
+          color: var(--color-primary);
+          font-size: 0.70rem;
+          font-weight: 800;
+          cursor: pointer;
+          transition: all 0.15s ease;
+        }
+
+        .btn-create-inv-col:hover {
+          background-color: var(--color-primary);
+          color: #ffffff;
+          border-color: var(--color-primary);
+        }
+
+        .btn-create-inv-mobile {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          height: 28px;
+          padding: 0 11px;
+          border-radius: 7px;
+          border: 1px solid rgba(37, 99, 235, 0.4);
+          background-color: rgba(37, 99, 235, 0.12);
+          color: var(--color-primary);
+          font-size: 0.72rem;
+          font-weight: 700;
+          cursor: pointer;
+        }
+
         .filter-bar {
           display: flex;
           align-items: center;
@@ -830,6 +996,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
           color: #ffffff;
         }
 
+        .counter-badge.badge-all {
+          background-color: rgba(37, 99, 235, 0.15);
+          color: #3b82f6;
+        }
+
+        .filter-pill.active .counter-badge.badge-all {
+          background-color: rgba(255, 255, 255, 0.25);
+          color: #ffffff;
+        }
+
         .counter-badge.badge-active {
           background-color: rgba(16, 185, 129, 0.15);
           color: #10b981;
@@ -846,6 +1022,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigateToFinanc
         }
 
         .filter-pill.active .counter-badge.badge-suspended {
+          background-color: rgba(255, 255, 255, 0.25);
+          color: #ffffff;
+        }
+
+        .counter-badge.badge-trial {
+          background-color: rgba(245, 158, 11, 0.15);
+          color: #f59e0b;
+        }
+
+        .filter-pill.active .counter-badge.badge-trial {
+          background-color: rgba(255, 255, 255, 0.25);
+          color: #ffffff;
+        }
+
+        .counter-badge.badge-lifetime {
+          background-color: rgba(139, 92, 246, 0.15);
+          color: #8b5cf6;
+        }
+
+        .filter-pill.active .counter-badge.badge-lifetime {
           background-color: rgba(255, 255, 255, 0.25);
           color: #ffffff;
         }

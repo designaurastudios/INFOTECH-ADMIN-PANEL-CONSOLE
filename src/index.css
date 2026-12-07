@@ -111,3 +111,36 @@ button, input, select, textarea {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-text-muted);
 }
+
+/* Global Modal Rules: Blur Backscreen + Lock Background Scroll */
+.modal-backdrop,
+.cat-modal-backdrop,
+.mplan-backdrop,
+.amc-modal-backdrop,
+.bkp-modal-backdrop {
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}
+
+body:has(.modal-backdrop),
+body:has(.cat-modal-backdrop),
+body:has(.mplan-backdrop),
+body:has(.amc-modal-backdrop),
+body:has(.bkp-modal-backdrop) {
+  overflow: hidden !important;
+}
+
+@media print {
+  html,
+  body,
+  #root,
+  #root > *,
+  main {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    min-height: 0 !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}

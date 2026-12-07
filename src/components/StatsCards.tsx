@@ -1,5 +1,5 @@
 import React from 'react';
-import { Building2, ShieldCheck, ShieldAlert, Infinity as InfinityIcon } from 'lucide-react';
+import { Building2, ShieldCheck, ShieldAlert, Clock, Infinity as InfinityIcon } from 'lucide-react';
 import { ClinicLicense } from '../types/license';
 
 interface StatsCardsProps {
@@ -10,7 +10,8 @@ export const StatsCards: React.FC<StatsCardsProps> = ({ clinics }) => {
   const totalClinics = clinics.length;
   const activeCount = clinics.filter((c) => c.status === 'ACTIVE').length;
   const suspendedCount = clinics.filter((c) => c.status === 'SUSPENDED').length;
-  const lifetimeCount = clinics.filter((c) => c.planType === 'LIFETIME').length;
+  const trialCount = clinics.filter((c) => c.planType === 'TRIAL').length;
+  const lifetimeCount = clinics.filter((c) => c.planType !== 'TRIAL').length;
 
   const activeRate = totalClinics > 0 ? Math.round((activeCount / totalClinics) * 100) : 100;
 
@@ -34,10 +35,10 @@ export const StatsCards: React.FC<StatsCardsProps> = ({ clinics }) => {
         </div>
       </div>
 
-      {/* 2. Active Licenses */}
+      {/* 2. Active Clinics */}
       <div className="metric-card card-active">
         <div className="card-top">
-          <span className="card-label">Active Deployments</span>
+          <span className="card-label">Active Clinics</span>
           <div className="card-icon-box bg-emerald">
             <ShieldCheck size={16} color="#10b981" />
           </div>
@@ -85,34 +86,60 @@ export const StatsCards: React.FC<StatsCardsProps> = ({ clinics }) => {
         </div>
       </div>
 
-      {/* 4. Lifetime Access */}
-      <div className="metric-card card-lifetime">
+      {/* 4. Free Plan Clients */}
+      <div className="metric-card card-trial">
         <div className="card-top">
-          <span className="card-label">Lifetime Plan Clients</span>
+          <span className="card-label">Free Plan Clients</span>
           <div className="card-icon-box bg-amber">
-            <InfinityIcon size={16} color="#f59e0b" />
+            <Clock size={16} color="#f59e0b" />
           </div>
         </div>
         <div className="card-value font-mono tabular-nums" style={{ color: '#f59e0b' }}>
+          {trialCount}
+        </div>
+        <div className="card-sub-info">
+          <span>15-Day Trial Evaluation</span>
+          <strong style={{ color: '#f59e0b' }}>Trial Plan</strong>
+        </div>
+        <div className="card-bar">
+          <div
+            className="card-bar-fill bg-amber-fill"
+            style={{ width: `${totalClinics > 0 ? (trialCount / totalClinics) * 100 : 0}%` }}
+          />
+        </div>
+      </div>
+
+      {/* 5. Lifetime Plan Clients */}
+      <div className="metric-card card-lifetime">
+        <div className="card-top">
+          <span className="card-label">Lifetime Plan Clients</span>
+          <div className="card-icon-box bg-violet">
+            <InfinityIcon size={16} color="#8b5cf6" />
+          </div>
+        </div>
+        <div className="card-value font-mono tabular-nums" style={{ color: '#8b5cf6' }}>
           {lifetimeCount}
         </div>
         <div className="card-sub-info">
           <span>Perpetual License Bound</span>
-          <strong style={{ color: '#f59e0b' }}>Lifetime Access</strong>
+          <strong style={{ color: '#8b5cf6' }}>Lifetime Access</strong>
         </div>
         <div className="card-bar">
-          <div className="card-bar-fill bg-amber-fill" style={{ width: '100%' }} />
+          <div
+            className="card-bar-fill bg-violet-fill"
+            style={{ width: `${totalClinics > 0 ? (lifetimeCount / totalClinics) * 100 : 0}%` }}
+          />
         </div>
       </div>
 
       <style>{`
         .stats-cards-grid {
           display: grid;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
+          grid-template-columns: repeat(5, minmax(0, 1fr));
           gap: 14px;
         }
 
-        @media (max-width: 1024px) {
+        @media (max-width: 1180px) {
           .stats-cards-grid {
             grid-template-columns: repeat(2, minmax(0, 1fr));
           }
@@ -182,6 +209,10 @@ export const StatsCards: React.FC<StatsCardsProps> = ({ clinics }) => {
           background-color: var(--color-warning-soft);
         }
 
+        .card-icon-box.bg-violet {
+          background-color: rgba(139, 92, 246, 0.14);
+        }
+
         .card-value {
           font-size: 1.6rem;
           font-weight: 800;
@@ -228,6 +259,10 @@ export const StatsCards: React.FC<StatsCardsProps> = ({ clinics }) => {
           background-color: #f59e0b;
         }
 
+        .bg-violet-fill {
+          background-color: #8b5cf6;
+        }
+
         /* Light Theme High-Contrast Refinements */
         [data-theme='light'] .metric-card {
           box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.03);
@@ -254,6 +289,11 @@ export const StatsCards: React.FC<StatsCardsProps> = ({ clinics }) => {
           border: 1px solid #fef3c7;
         }
 
+        [data-theme='light'] .card-icon-box.bg-violet {
+          background-color: #f5f3ff;
+          border: 1px solid #ede9fe;
+        }
+
         [data-theme='light'] .metric-card.card-active .card-value {
           color: #047857 !important;
         }
@@ -262,14 +302,19 @@ export const StatsCards: React.FC<StatsCardsProps> = ({ clinics }) => {
           color: #b91c1c !important;
         }
 
-        [data-theme='light'] .metric-card.card-lifetime .card-value {
+        [data-theme='light'] .metric-card.card-trial .card-value {
           color: #b45309 !important;
+        }
+
+        [data-theme='light'] .metric-card.card-lifetime .card-value {
+          color: #6d28d9 !important;
         }
 
         [data-theme='light'] .bg-blue-fill { background-color: #2563eb; }
         [data-theme='light'] .bg-emerald-fill { background-color: #059669; }
         [data-theme='light'] .bg-rose-fill { background-color: #e11d48; }
         [data-theme='light'] .bg-amber-fill { background-color: #d97706; }
+        [data-theme='light'] .bg-violet-fill { background-color: #7c3aed; }
       `}</style>
     </div>
   );
