@@ -58,6 +58,15 @@ export const authService = {
   login: async (email: string, pass: string): Promise<AdminUser> => {
     try {
       await setPersistence(auth, browserSessionPersistence);
+      // Set tab-scoped session markers BEFORE signInWithEmailAndPassword so
+      // onAuthStateChanged does not race and immediately sign the user back out.
+      try {
+        sessionStorage.setItem(SESSION_MARKER_KEY, '1');
+      } catch {
+        // ignore
+      }
+      touchActivity();
+
       const cred = await signInWithEmailAndPassword(auth, email.trim(), pass);
 
       // 1. Acquire cryptographically signed JWT ID Token
@@ -70,11 +79,6 @@ export const authService = {
       const expMs = Date.parse(tokenResult.expirationTime) || (Date.now() + 3600 * 1000);
       const authTimeMs = Date.parse(tokenResult.authTime) || Date.now();
 
-      try {
-        sessionStorage.setItem(SESSION_MARKER_KEY, '1');
-      } catch {
-        // ignore
-      }
       touchActivity();
       authService.resetInactivityTimer();
 
@@ -88,6 +92,12 @@ export const authService = {
         isFirebaseUser: true,
       };
     } catch (err: any) {
+      try {
+        sessionStorage.removeItem(SESSION_MARKER_KEY);
+        sessionStorage.removeItem(LAST_ACTIVITY_KEY);
+      } catch {
+        // ignore
+      }
       const code = err.code || '';
       if (
         code === 'auth/user-not-found' ||
