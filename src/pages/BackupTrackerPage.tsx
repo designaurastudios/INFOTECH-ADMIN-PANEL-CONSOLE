@@ -190,7 +190,7 @@ export const BackupTrackerPage: React.FC<BackupTrackerPageProps> = ({ onBackToLi
         const nowD = new Date();
         const fallbackName = `DENTALHMS_BACKUP_${String(nowD.getDate()).padStart(2, '0')}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${nowD.getFullYear()}.sqlite`;
         setCompletedFileName(br.fileName || fallbackName);
-        setBackupStatusText('Backup saved to clinic Google Drive folder! Starting download to your PC...');
+        setBackupStatusText('Backup saved to clinic Google Drive folder!');
 
         try {
           await licenseService.saveCompletedBackupMeta(key, {
@@ -202,8 +202,6 @@ export const BackupTrackerPage: React.FC<BackupTrackerPageProps> = ({ onBackToLi
         } catch {
           // non-blocking metadata sync
         }
-
-        triggerBrowserDownload(br.driveLink, br.fileName);
       } else if (br.status === 'FAILED') {
         unsub();
         backupUnsubRef.current = null;
