@@ -208,8 +208,21 @@ function doPost(e) {
     const subIt = rootFolder.getFoldersByName(safeFolder);
     const clinicFolder = subIt.hasNext() ? subIt.next() : rootFolder.createFolder(safeFolder);
 
+    // Replace any existing backup for the same date / filename so no duplicates accumulate
+    const existingFiles = clinicFolder.getFiles();
+    while (existingFiles.hasNext()) {
+      const existingFile = existingFiles.next();
+      const existingName = existingFile.getName();
+      if (
+        existingName === body.fileName ||
+        (body.replaceSameDate && body.datePrefix && existingName.indexOf(body.datePrefix) === 0)
+      ) {
+        existingFile.setTrashed(true);
+      }
+    }
+
     const bytes = Utilities.base64Decode(body.fileBase64);
-    const blob = Utilities.newBlob(bytes, 'application/gzip', body.fileName);
+    const blob = Utilities.newBlob(bytes, body.mimeType || 'application/vnd.sqlite3', body.fileName);
     const file = clinicFolder.createFile(blob);
     file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
 
