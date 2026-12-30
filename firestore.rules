@@ -1,0 +1,76 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthorizedAdmin() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && (
+          request.auth.token.admin == true
+          || request.auth.token.role == 'super_admin'
+          || request.auth.token.role == 'master_admin'
+          || request.auth.token.role == 'admin'
+        );
+    }
+
+    // 1. Admin-only collections (safe to lock immediately; pilot clinics never access these)
+    match /invoices/{invoiceId} {
+      allow read, write: if isAuthorizedAdmin();
+    }
+
+    match /company_expenses/{expenseId} {
+      allow read, write: if isAuthorizedAdmin();
+    }
+
+    match /system_settings/{docId} {
+      allow read, write: if isAuthorizedAdmin();
+    }
+
+    match /admin_users/{uid} {
+      allow read: if isAuthorizedAdmin() && request.auth.uid == uid;
+      allow write: if false; // Managed strictly via Firebase Admin SDK
+    }
+
+    // Strictly append-only audit trail
+    match /admin_audit_logs/{logId} {
+      allow read, create: if isAuthorizedAdmin();
+      allow update, delete: if false;
+    }
+
+    // Atomic 10-character uniqueCode uniqueness registry
+    match /unique_codes/{code} {
+      allow read: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin()
+        && code.matches('^[A-Z0-9]{10}$')
+        && !exists(/databases/$(database)/documents/unique_codes/$(code));
+      allow update, delete: if false;
+    }
+
+    // 2. Revocation list (admins manage; clinics may read single key only)
+    match /revoked_licenses/{licenseKey} {
+      allow get: if request.auth != null;
+      allow list: if isAuthorizedAdmin();
+      allow write: if isAuthorizedAdmin();
+    }
+
+    // 3. Clinic licenses:
+    // - Admins have full collection list + write access
+    // - Clinics can listen/get ONLY their own specific document by exact licenseKey (no collection list)
+    match /licenses/{licenseKey} {
+      allow list: if isAuthorizedAdmin();
+      allow get: if isAuthorizedAdmin() || request.auth != null;
+      allow create, delete: if isAuthorizedAdmin();
+      allow update: if isAuthorizedAdmin()
+        || (
+          request.auth != null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'lastSeenAt',
+            'tamperDetected',
+            'tamperReason',
+            'tamperedAt',
+            'statusCheck',
+            'backupRequest'
+          ])
+        );
+    }
+  }
+}

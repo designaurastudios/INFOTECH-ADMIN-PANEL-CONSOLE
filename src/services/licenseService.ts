@@ -7,11 +7,13 @@ import {
   updateDoc,
   deleteDoc,
   onSnapshot,
+  runTransaction,
 } from 'firebase/firestore';
 import { ref, set, update, remove, onValue } from 'firebase/database';
-import { db, rtdb } from '../config/firebase';
+import { db, rtdb, auth } from '../config/firebase';
 import { ClinicLicense, LicenseStatus, DeveloperSettings, AmcDetails, AmcRenewalRecord, PaymentStatus, SavedInvoice } from '../types/license';
-import { generateLicenseKey } from './cryptoService';
+import { generateUniqueCode10, deriveProductId, issueSignedV2License } from './cryptoService';
+import { auditService } from './auditService';
 
 export function encodeRtdbKey(key: string): string {
   return key.trim().replace(/\./g, '~');
@@ -88,40 +90,73 @@ function sortClinicsNewestFirst(list: ClinicLicense[]): ClinicLicense[] {
   });
 }
 
+// Shared lean per-session clinics cache & single Firestore listener (avoids re-reading all 1,000 docs on every tab switch)
+type ClinicsListener = (clinics: ClinicLicense[]) => void;
+const sharedClinicListeners = new Set<ClinicsListener>();
+let sharedClinicsMemoryCache: ClinicLicense[] | null = null;
+let sharedFirestoreUnsub: (() => void) | null = null;
+
+function broadcastClinics(list: ClinicLicense[]): void {
+  sharedClinicsMemoryCache = list;
+  saveCachedClinics(list);
+  sharedClinicListeners.forEach((cb) => {
+    try {
+      cb(list);
+    } catch {
+      // ignore
+    }
+  });
+}
+
 export const licenseService = {
   /**
-   * Subscribe to realtime clinics list from Firestore
+   * Subscribe to clinics list using ONE shared per-session Firestore listener + memory cache.
+   * Switching between License Tracker, Backup Tracker, AMC Tracker, Finance, and Settings
+   * triggers 0 additional collection reads.
    */
   subscribeToClinics: (callback: (clinics: ClinicLicense[]) => void): (() => void) => {
-    // Emit local cache immediately for instant UI
-    const cached = getCachedClinics();
-    if (cached.length > 0) {
-      callback(sortClinicsNewestFirst(cached));
+    sharedClinicListeners.add(callback);
+
+    if (sharedClinicsMemoryCache && sharedClinicsMemoryCache.length > 0) {
+      callback(sharedClinicsMemoryCache);
+    } else {
+      const cached = getCachedClinics();
+      if (cached.length > 0) {
+        const sorted = sortClinicsNewestFirst(cached);
+        sharedClinicsMemoryCache = sorted;
+        callback(sorted);
+      }
     }
 
-    try {
-      const colRef = collection(db, COLLECTION_NAME);
-      const unsubscribe = onSnapshot(
-        colRef,
-        (snapshot) => {
-          const list: ClinicLicense[] = [];
-          snapshot.forEach((d) => {
-            if (d.id.startsWith('__')) return; // Ignore internal system docs (e.g. __company_ledger__)
-            list.push({ ...(d.data() as ClinicLicense), id: d.id });
-          });
-          const sorted = sortClinicsNewestFirst(list);
-          callback(sorted);
-          saveCachedClinics(sorted);
-        },
-        (error) => {
-          console.error('[Firebase Firestore] Error fetching licenses:', error);
-        }
-      );
-      return unsubscribe;
-    } catch (err) {
-      console.error('[Firebase Firestore] Error subscribing to licenses:', err);
-      return () => {};
+    if (!sharedFirestoreUnsub) {
+      try {
+        const colRef = collection(db, COLLECTION_NAME);
+        sharedFirestoreUnsub = onSnapshot(
+          colRef,
+          (snapshot) => {
+            const list: ClinicLicense[] = [];
+            snapshot.forEach((d) => {
+              if (d.id.startsWith('__')) return;
+              list.push({ ...(d.data() as ClinicLicense), id: d.id });
+            });
+            broadcastClinics(sortClinicsNewestFirst(list));
+          },
+          (error) => {
+            console.error('[Firebase Firestore] Error fetching licenses:', error);
+          }
+        );
+      } catch (err) {
+        console.error('[Firebase Firestore] Error subscribing to licenses:', err);
+      }
     }
+
+    return () => {
+      sharedClinicListeners.delete(callback);
+      if (sharedClinicListeners.size === 0 && sharedFirestoreUnsub) {
+        sharedFirestoreUnsub();
+        sharedFirestoreUnsub = null;
+      }
+    };
   },
 
   /**
@@ -152,8 +187,6 @@ export const licenseService = {
     amcDetails?: AmcDetails;
   }): Promise<ClinicLicense> => {
     const selectedPlan: 'LIFETIME' | 'TRIAL' = data.planType === 'TRIAL' ? 'TRIAL' : 'LIFETIME';
-    const key = await generateLicenseKey(data.clinicName, data.machineId, selectedPlan, data.category);
-
     const today = new Date().toISOString().split('T')[0];
     const startDate = data.planStartDate?.trim() || today;
     const defaultEnd = (() => {
@@ -163,9 +196,70 @@ export const licenseService = {
       return d.toISOString().split('T')[0];
     })();
     const endDate = selectedPlan === 'TRIAL' ? (data.planEndDate?.trim() || defaultEnd) : '';
+    const expiresAtIso = selectedPlan === 'TRIAL' ? `${endDate}T23:59:59.999Z` : null;
+    const normalizedMid = data.machineId.trim().toUpperCase();
+    const productId = deriveProductId(data.category, normalizedMid);
+
+    // Atomically reserve a unique 10-character alphanumeric code in Firestore 'unique_codes/{code}'
+    let uniqueCode = '';
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const candidate = generateUniqueCode10();
+      const codeRef = doc(db, 'unique_codes', candidate);
+      const reserved = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(codeRef);
+        if (snap.exists()) return false;
+        tx.set(codeRef, {
+          uniqueCode: candidate,
+          productId,
+          machineId: normalizedMid,
+          clinicName: data.clinicName.trim(),
+          reservedAt: new Date().toISOString(),
+        });
+        return true;
+      });
+      if (reserved) {
+        uniqueCode = candidate;
+        break;
+      }
+    }
+    if (!uniqueCode) {
+      throw new Error('Failed to allocate a unique 10-character license code. Please try again.');
+    }
+
+    // Sign DHMS-V2 key via trusted backend (/api/licenses/issue) using Ed25519
+    const issuedAtIso = new Date().toISOString();
+    const signed = await issueSignedV2License({
+      productId,
+      clinicName: data.clinicName.trim(),
+      machineId: normalizedMid,
+      uniqueCode,
+      planType: selectedPlan,
+      issuedAt: issuedAtIso,
+      expiresAt: expiresAtIso,
+    });
+    const key = signed.licenseKey;
+
+    if (rtdb) {
+      try {
+        await set(ref(rtdb, `unique_codes/${uniqueCode}`), {
+          uniqueCode,
+          productId,
+          machineId: normalizedMid,
+          licenseKey: key,
+          reservedAt: issuedAtIso,
+        });
+      } catch {
+        // non-fatal RTDB index mirror
+      }
+    }
 
     const newClinic: ClinicLicense = {
       id: key,
+      version: 2,
+      productId,
+      licenseId: signed.payload.licenseId,
+      uniqueCode,
+      expiresAt: expiresAtIso,
       licenseKey: key,
       clinicName: data.clinicName.trim(),
       doctorName: data.doctorName.trim(),
@@ -220,6 +314,14 @@ export const licenseService = {
     list.unshift(newClinic);
     saveCachedClinics(list);
 
+    auditService.logAdminAction({
+      action: 'CLINIC_LICENSE_CREATED',
+      targetLicenseKey: key,
+      clinicName: newClinic.clinicName,
+      productId,
+      details: { planType: selectedPlan, uniqueCode },
+    });
+
     return newClinic;
   },
 
@@ -244,6 +346,12 @@ export const licenseService = {
       c.licenseKey === licenseKey ? { ...c, status } : c
     );
     saveCachedClinics(list);
+
+    auditService.logAdminAction({
+      action: 'LICENSE_STATUS_CHANGED',
+      targetLicenseKey: licenseKey,
+      details: { status },
+    });
   },
 
   /**
@@ -356,8 +464,10 @@ export const licenseService = {
       }
     }
 
+    const expiresAtIso = !isLifetime && end ? `${end}T23:59:59.999Z` : null;
     const firestorePayload: Record<string, any> = {
       planType,
+      expiresAt: expiresAtIso,
       'developerSettings.lifetimeAccess': isLifetime,
       'developerSettings.planStartDate': start,
       'developerSettings.planEndDate': isLifetime ? '' : end,
@@ -370,6 +480,7 @@ export const licenseService = {
         const rtdbKey = encodeRtdbKey(licenseKey);
         await update(ref(rtdb, `licenses/${rtdbKey}`), {
           planType,
+          expiresAt: expiresAtIso,
         });
         await update(ref(rtdb, `licenses/${rtdbKey}/developerSettings`), {
           lifetimeAccess: isLifetime,
@@ -396,6 +507,12 @@ export const licenseService = {
         : c
     );
     saveCachedClinics(list);
+
+    auditService.logAdminAction({
+      action: 'CLINIC_PLAN_UPDATED',
+      targetLicenseKey: licenseKey,
+      details: { planType, planStartDate: start, planEndDate: isLifetime ? '' : end },
+    });
   },
 
   /**
@@ -602,11 +719,17 @@ export const licenseService = {
     if (!rtdb) {
       throw new Error('Firebase Realtime Database is not configured.');
     }
+    const reqId = requestId || `${Date.now()}`;
     const rtdbKey = encodeRtdbKey(licenseKey);
     await set(ref(rtdb, `licenses/${rtdbKey}/backupRequest`), {
       status: 'PENDING',
-      requestId: requestId || `${Date.now()}`,
+      requestId: reqId,
       requestedAt: new Date().toISOString(),
+    });
+    auditService.logAdminAction({
+      action: 'REMOTE_BACKUP_REQUESTED',
+      targetLicenseKey: licenseKey,
+      requestId: reqId,
     });
   },
 
@@ -650,22 +773,23 @@ export const licenseService = {
   saveBackupRelayConfig: async (scriptUrl: string, secret: string): Promise<void> => {
     const cleanUrl = scriptUrl.trim();
     const cleanSecret = secret.trim();
+    // Store raw secret ONLY in admin-restricted Firestore system_settings/backup_config.
+    // Do NOT mirror raw backup relay secret to RTDB system_settings/backupConfig in new writes
+    // (existing RTDB node is left untouched so pilot clinics continue operating until upgraded).
     await setDoc(
       doc(db, SETTINGS_COLLECTION, 'backup_config'),
-      { scriptUrl: cleanUrl, secret: cleanSecret, updatedAt: new Date().toISOString() },
+      {
+        scriptUrl: cleanUrl,
+        secret: cleanSecret,
+        updatedAt: new Date().toISOString(),
+        updatedBy: auth.currentUser?.email || 'admin',
+      },
       { merge: true }
     );
-    if (rtdb) {
-      try {
-        await set(ref(rtdb, 'system_settings/backupConfig'), {
-          scriptUrl: cleanUrl,
-          secret: cleanSecret,
-          updatedAt: new Date().toISOString(),
-        });
-      } catch (err) {
-        console.warn('[RTDB] Failed to mirror backupConfig:', err);
-      }
-    }
+    auditService.logAdminAction({
+      action: 'BACKUP_RELAY_CONFIG_UPDATED',
+      details: { hasScriptUrl: Boolean(cleanUrl), hasSecret: Boolean(cleanSecret) },
+    });
   },
 
   /**
@@ -883,17 +1007,35 @@ export const licenseService = {
   },
 
   /**
-   * Trigger Remote Emergency Primary Director Password Reset in Firestore & RTDB
+   * Trigger a one-time, expiring Remote Primary Director Password Reset command (ZERO plaintext password stored).
+   * Stores a SHA-256 authHash + 15-minute expiresAt + unique resetId.
    */
   triggerDirectorPasswordReset: async (
     licenseKey: string,
     newPassword: string
-  ): Promise<void> => {
+  ): Promise<{ resetId: string; expiresAt: string }> => {
     const cleanPass = newPassword.trim();
+    const resetId = `RST-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    const requestedAt = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+    // Compute SHA-256(resetId:password) — never store or transmit plaintext newPassword in Firebase
+    const hashBuf = await window.crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(`${resetId}:${cleanPass}`)
+    );
+    const authHash = Array.from(new Uint8Array(hashBuf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+
     const resetPayload = {
+      version: 2,
+      resetId,
       status: 'PENDING' as const,
-      newPassword: cleanPass,
-      requestedAt: new Date().toISOString(),
+      authHash,
+      requestedAt,
+      expiresAt,
+      requestedBy: auth.currentUser?.email || 'admin',
     };
 
     const docRef = doc(db, COLLECTION_NAME, licenseKey);
@@ -918,7 +1060,7 @@ export const licenseService = {
         const rtdbKey = encodeRtdbKey(licenseKey);
         await set(ref(rtdb, `licenses/${rtdbKey}/developerSettings/directorPasswordReset`), resetPayload);
       } catch (rtdbErr) {
-        console.warn('[RTDB Mirror] Failed to mirror reset password to RTDB:', rtdbErr);
+        console.warn('[RTDB Mirror] Failed to mirror reset command to RTDB:', rtdbErr);
       }
     }
 
@@ -934,6 +1076,15 @@ export const licenseService = {
         : c
     );
     saveCachedClinics(list);
+
+    auditService.logAdminAction({
+      action: 'DIRECTOR_PASSWORD_RESET_REQUESTED',
+      targetLicenseKey: licenseKey,
+      requestId: resetId,
+      details: { expiresAt, version: 2 },
+    });
+
+    return { resetId, expiresAt };
   },
 
   /**
@@ -977,6 +1128,11 @@ export const licenseService = {
     // 3. Remove from local cache
     const list = getCachedClinics().filter((c) => c.licenseKey !== cleanKey);
     saveCachedClinics(list);
+
+    auditService.logAdminAction({
+      action: 'LICENSE_REVOKED_AND_DELETED',
+      targetLicenseKey: cleanKey,
+    });
   },
 
   /**

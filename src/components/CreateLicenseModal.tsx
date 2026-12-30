@@ -203,7 +203,8 @@ export const CreateLicenseModal: React.FC<CreateLicenseModalProps> = ({
     const planLabel = createdClinic.planType === 'TRIAL'
       ? `15-Day Free Trial (Valid until ${createdClinic.developerSettings?.planEndDate || '15 days'})`
       : 'Lifetime Plan';
-    return `Hello ${createdClinic.doctorName},\n\nThank you for choosing ${prod}! Here is your ${planLabel} License Key for ${createdClinic.clinicName}:\n\n*Server Machine ID:* ${createdClinic.machineId}\n*License Key:*\n${createdClinic.licenseKey}\n\n*Instructions:*\n1. Open ${prod} on your Main Clinic Server PC.\n2. Paste this License Key into the activation box and click "Verify & Activate License".\n3. Your clinic will be activated across your local LAN.`;
+    const codeLine = createdClinic.uniqueCode ? `*Unique License Code:* ${createdClinic.uniqueCode}\n` : '';
+    return `Hello ${createdClinic.doctorName},\n\nThank you for choosing ${prod}! Here is your ${planLabel} License Key for ${createdClinic.clinicName}:\n\n*Server Machine ID:* ${createdClinic.machineId}\n${codeLine}*License Key:*\n${createdClinic.licenseKey}\n\n*Instructions:*\n1. Open ${prod} on your Main Clinic Server PC.\n2. Enter your Unique License Code and paste this License Key into the activation box, then click "Verify & Activate License".\n3. Your clinic will be activated across your local LAN.`;
   };
 
   const handleCopyWhatsAppMsg = () => {

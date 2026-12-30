@@ -1,0 +1,23 @@
+{
+  "_comment": "TARGET RTDB RULES — DO NOT DEPLOY UNTIL ALL 2-3 PILOT CLINICS ARE UPGRADED TO THE NEW EVENT-BASED FIRESTORE BUILD.",
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "licenses": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.admin === true",
+      ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.admin === true"
+    },
+    "revoked_licenses": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.admin === true",
+      ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.admin === true"
+    },
+    "unique_codes": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.admin === true",
+      ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.admin === true"
+    },
+    "system_settings": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.admin === true",
+      ".write": "auth != null && auth.token.firebase.sign_in_provider != 'anonymous' && auth.token.admin === true"
+    }
+  }
+}

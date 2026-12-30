@@ -19,6 +19,7 @@ export const RemoteDirectorResetModal: React.FC<RemoteDirectorResetModalProps> =
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [resetMeta, setResetMeta] = useState<{ resetId: string; expiresAt: string } | null>(null);
 
   // Lock background scrolling while popup is open
   useEffect(() => {
@@ -42,7 +43,10 @@ export const RemoteDirectorResetModal: React.FC<RemoteDirectorResetModalProps> =
 
     setSubmitting(true);
     try {
-      await licenseService.triggerDirectorPasswordReset(clinic.licenseKey, newPassword);
+      const meta = await licenseService.triggerDirectorPasswordReset(clinic.licenseKey, newPassword);
+      setResetMeta(meta);
+      setNewPassword('');
+      setConfirmPassword('');
       setSuccess(true);
       onSuccess();
     } catch (err: any) {
@@ -148,11 +152,13 @@ export const RemoteDirectorResetModal: React.FC<RemoteDirectorResetModalProps> =
                   Reset Command Queued!
                 </h4>
                 <p style={{ fontSize: '0.76rem', color: '#8b949e', margin: '2px 0 0 0' }}>
-                  The new password has been pushed to the cloud. When {clinic.category || 'the software'} connects, the Primary Director can log in using:
+                  A one-time hashed reset command (valid for 15 minutes, no plaintext password stored) has been queued for {clinic.category || 'the software'}.
                 </p>
-                <div className="rdm-pw-display">
-                  Password: {newPassword}
-                </div>
+                {resetMeta && (
+                  <div className="rdm-pw-display">
+                    Reset ID: {resetMeta.resetId}
+                  </div>
+                )}
               </div>
             </div>
 

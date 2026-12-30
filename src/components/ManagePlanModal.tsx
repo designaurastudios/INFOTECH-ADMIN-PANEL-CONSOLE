@@ -43,7 +43,7 @@ export const ManagePlanModal: React.FC<ManagePlanModalProps> = ({
   }, []);
 
   const handleExtendDays = (days: number) => {
-    const base = planEndDate || todayIso;
+    const base = planEndDate && planEndDate > todayIso ? planEndDate : todayIso;
     setPlanEndDate(addDaysToIso(base, days));
   };
 

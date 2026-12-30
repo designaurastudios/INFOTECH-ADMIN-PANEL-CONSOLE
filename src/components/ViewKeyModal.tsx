@@ -35,7 +35,8 @@ export const ViewKeyModal: React.FC<ViewKeyModalProps> = ({ clinic, onClose }) =
 
   const getWhatsAppMessage = (): string => {
     const prod = clinic.category || 'HMS Software';
-    return `Hello ${clinic.doctorName || 'Doctor'},\n\nHere is your permanent Lifetime License Key for ${clinic.clinicName}:\n\n*Server Machine ID:* ${clinic.machineId}\n*License Key:*\n${clinic.licenseKey}\n\n*Instructions:*\n1. Open ${prod} on your Main Clinic Server PC.\n2. Paste this License Key into the activation box and click "Verify & Activate Lifetime License".\n3. Your clinic will be activated permanently with unlimited doctor and staff access across your local LAN.`;
+    const codeLine = clinic.uniqueCode ? `*Unique License Code:* ${clinic.uniqueCode}\n` : '';
+    return `Hello ${clinic.doctorName || 'Doctor'},\n\nHere is your ${clinic.planType === 'TRIAL' ? '15-Day Free Trial' : 'permanent Lifetime'} License Key for ${clinic.clinicName}:\n\n*Server Machine ID:* ${clinic.machineId}\n${codeLine}*License Key:*\n${clinic.licenseKey}\n\n*Instructions:*\n1. Open ${prod} on your Main Clinic Server PC.\n2. Enter your Unique License Code (if applicable) and paste this License Key into the activation box, then click "Verify & Activate License".\n3. Your clinic will be activated across your local LAN.`;
   };
 
   const handleCopyMsg = () => {

@@ -9,14 +9,70 @@ import {
 } from 'firebase/auth';
 import { auth } from '../config/firebase';
 
+export type AdminRole = 'master_admin' | 'super_admin' | 'admin' | 'license_manager' | 'support_admin';
+
 export interface AdminUser {
   uid: string;
   email: string;
-  role: 'master_admin';
+  role: AdminRole;
+  isAuthorizedAdmin: boolean;
   jwtToken: string;
   tokenExpiresAt: number;
   authTime: number;
   isFirebaseUser: boolean;
+}
+
+const SENSITIVE_LOCAL_STORAGE_KEYS = [
+  'dental_hms_admin_clinics_cache',
+  'dental_hms_admin_categories_cache',
+  'dental_hms_invoices_cache',
+  'dental_hms_invoice_seller_cache',
+  'dental_hms_admin_expenses_cache',
+];
+
+function clearSensitiveLocalCaches(): void {
+  try {
+    for (const key of SENSITIVE_LOCAL_STORAGE_KEYS) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function verifyAdminAuthorization(
+  tokenResult: IdTokenResult,
+  user: FirebaseUser
+): { ok: boolean; role: AdminRole } {
+  // Reject anonymous clinic auth sessions unconditionally
+  if (user.isAnonymous || tokenResult.signInProvider === 'anonymous') {
+    return { ok: false, role: 'master_admin' };
+  }
+
+  const claims = tokenResult.claims || {};
+  const hasAdminClaim =
+    claims.admin === true ||
+    claims.role === 'super_admin' ||
+    claims.role === 'master_admin' ||
+    claims.role === 'admin';
+
+  if (!hasAdminClaim) {
+    return { ok: false, role: 'master_admin' };
+  }
+
+  // Optional secondary email allowlist
+  const allowedRaw = String(import.meta.env.VITE_ADMIN_ALLOWED_EMAILS || '').trim();
+  if (allowedRaw) {
+    const allowedSet = new Set(
+      allowedRaw.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)
+    );
+    if (!user.email || !allowedSet.has(user.email.toLowerCase())) {
+      return { ok: false, role: 'master_admin' };
+    }
+  }
+
+  const role = (typeof claims.role === 'string' && claims.role ? claims.role : 'master_admin') as AdminRole;
+  return { ok: true, role };
 }
 
 // In-memory cache for the validated JWT session
@@ -69,9 +125,15 @@ export const authService = {
 
       const cred = await signInWithEmailAndPassword(auth, email.trim(), pass);
 
-      // 1. Acquire cryptographically signed JWT ID Token
+      // 1. Acquire cryptographically signed JWT ID Token & verify explicit admin claim
       const jwtToken = await cred.user.getIdToken(true);
       const tokenResult = await cred.user.getIdTokenResult();
+      const authz = verifyAdminAuthorization(tokenResult, cred.user);
+
+      if (!authz.ok) {
+        await authService.logout();
+        throw new Error('Access denied: this account is not authorized as a Cloud Console administrator.');
+      }
 
       currentJwtToken = jwtToken;
       currentClaims = tokenResult;
@@ -85,7 +147,8 @@ export const authService = {
       return {
         uid: cred.user.uid,
         email: cred.user.email || email,
-        role: 'master_admin',
+        role: authz.role,
+        isAuthorizedAdmin: true,
         jwtToken,
         tokenExpiresAt: expMs,
         authTime: authTimeMs,
@@ -121,10 +184,17 @@ export const authService = {
     return onAuthStateChanged(auth, async (user: FirebaseUser | null) => {
       if (user) {
         try {
-          // Verify and refresh JWT ID Token
+          // Verify and refresh JWT ID Token + explicit admin claim
           const jwtToken = await user.getIdToken();
           const tokenResult = await user.getIdTokenResult();
-          
+          const authz = verifyAdminAuthorization(tokenResult, user);
+
+          if (!authz.ok) {
+            await authService.logout();
+            callback(null);
+            return;
+          }
+
           currentJwtToken = jwtToken;
           currentClaims = tokenResult;
 
@@ -157,7 +227,8 @@ export const authService = {
           callback({
             uid: user.uid,
             email: user.email || 'Admin',
-            role: 'master_admin',
+            role: authz.role,
+            isAuthorizedAdmin: true,
             jwtToken,
             tokenExpiresAt: expMs,
             authTime: authTimeMs,
@@ -218,6 +289,10 @@ export const authService = {
     }
   },
 
+  clearSensitiveCaches: () => {
+    clearSensitiveLocalCaches();
+  },
+
   /**
    * Secure Sign Out and session + sensitive cache purge
    */
@@ -228,9 +303,7 @@ export const authService = {
     try {
       sessionStorage.removeItem(SESSION_MARKER_KEY);
       sessionStorage.removeItem(LAST_ACTIVITY_KEY);
-      localStorage.removeItem('dental_hms_admin_clinics_cache');
-      localStorage.removeItem('dental_hms_invoices_cache');
-      localStorage.removeItem('dental_hms_invoice_seller_cache');
+      clearSensitiveLocalCaches();
     } catch {
       // ignore
     }

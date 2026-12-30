@@ -48,10 +48,17 @@ export const App: React.FC = () => {
       setLoading(false);
     });
 
+    // Clear sensitive localStorage caches on tab/window close (preserving theme preference)
+    const handleTabClose = () => {
+      authService.clearSensitiveCaches();
+    };
+    window.addEventListener('pagehide', handleTabClose);
+
     return () => {
       unsubscribe();
       window.removeEventListener('hashchange', handleRouteChange);
       window.removeEventListener('popstate', handleRouteChange);
+      window.removeEventListener('pagehide', handleTabClose);
     };
   }, []);
 
@@ -112,7 +119,7 @@ export const App: React.FC = () => {
     );
   }
 
-  if (!user) {
+  if (!user || !user.isAuthorizedAdmin) {
     return <LoginPage onLoginSuccess={(adminUser) => setUser(adminUser)} />;
   }
 

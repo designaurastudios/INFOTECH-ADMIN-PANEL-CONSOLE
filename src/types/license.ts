@@ -36,14 +36,25 @@ export interface DeveloperSettings {
   planStartDate?: string;
   planEndDate?: string;
   directorPasswordReset?: {
+    version?: number;
+    resetId?: string;
     status: 'PENDING' | 'COMPLETED';
+    authHash?: string;
     newPassword?: string;
     requestedAt?: string;
+    expiresAt?: string;
+    requestedBy?: string;
   };
 }
 
 export interface ClinicLicense {
   id: string; // Document ID (usually the licenseKey)
+  version?: number;
+  productId?: string;
+  licenseId?: string;
+  uniqueCode?: string; // 10-character unique alphanumeric code
+  installId?: string;
+  expiresAt?: string | null;
   licenseKey: string;
   clinicName: string;
   doctorName: string;

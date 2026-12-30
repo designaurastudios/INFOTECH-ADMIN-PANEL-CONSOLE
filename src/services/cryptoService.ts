@@ -1,112 +1,134 @@
-// Cryptographic vendor secret - must match the backend offline verification key
-const VENDOR_SECRET = 'DENTAL_HMS_OFFLINE_SECURE_KEY_2026_PRO_LIFETIME';
+import { auth } from '../config/firebase';
 
-function bufferToHex(buffer: ArrayBuffer): string {
-  const byteArray = new Uint8Array(buffer);
-  return Array.from(byteArray)
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
-    .toUpperCase();
-}
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-function base64UrlEncode(str: string): string {
-  const utf8Bytes = new TextEncoder().encode(str);
-  let binary = '';
-  utf8Bytes.forEach((b) => (binary += String.fromCharCode(b)));
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export interface SignedV2LicensePayload {
+  version: number;
+  productId: string;
+  licenseId: string;
+  uniqueCode: string;
+  clinicName: string;
+  machineId: string;
+  installId?: string;
+  planType: 'LIFETIME' | 'TRIAL';
+  issuedAt: string;
+  expiresAt: string | null;
 }
 
 /**
- * Determine the license key prefix for a given software category / machine ID.
- * Future-proof: automatically derives <PREFIX>-LIC for any new product Machine ID (e.g. MFMS- -> MEDFLOW-LIC, AYUR- -> AYUR-LIC).
+ * Generates a cryptographically random 10-character uppercase alphanumeric code
+ * (omitting ambiguous characters 0/O and 1/I).
  */
-export function getLicensePrefix(category?: string, machineId?: string): string {
+export function generateUniqueCode10(): string {
+  const bytes = new Uint8Array(10);
+  window.crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < 10; i++) {
+    out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  }
+  return out;
+}
+
+/**
+ * Derive productId (e.g. DHMS, AYUR, HOME, MFMS) from software category or Machine ID.
+ */
+export function deriveProductId(category?: string, machineId?: string): string {
   const cat = (category || '').trim().toUpperCase();
   const mid = (machineId || '').trim().toUpperCase();
 
-  // 1. Known explicit mappings
-  if (cat.includes('MEDFLOW') || mid.startsWith('MFMS-')) {
-    return 'MEDFLOW-LIC';
-  }
-  if (cat.includes('DENTAL') || mid.startsWith('DHMS-')) {
-    return 'DHMS-LIC';
-  }
+  if (cat.includes('DENTAL') || mid.startsWith('DHMS-')) return 'DHMS';
+  if (cat.includes('MEDFLOW') || mid.startsWith('MFMS-')) return 'MFMS';
+  if (cat.includes('AYUR') || mid.startsWith('AYUR-')) return 'AYUR';
+  if (cat.includes('HOMEOPATH') || mid.startsWith('HOME-')) return 'HOME';
 
-  // 2. Dynamic prefix from Machine ID for any future product (e.g. AYUR-XXXX-... -> AYUR-LIC)
   const midPrefixMatch = mid.match(/^([A-Z0-9]{2,10})-/);
-  if (midPrefixMatch) {
-    return `${midPrefixMatch[1]}-LIC`;
-  }
+  if (midPrefixMatch) return midPrefixMatch[1];
 
-  // 3. Fallback from category name (e.g. "AYURVED HMS" -> "AYURVED-LIC")
   const catPrefix = cat.replace(/[^A-Z0-9]/g, '').slice(0, 8);
-  if (catPrefix) {
-    return `${catPrefix}-LIC`;
+  return catPrefix || 'DHMS';
+}
+
+/**
+ * Legacy prefix helper kept for backward compatibility with existing UI/decoders.
+ */
+export function getLicensePrefix(category?: string, machineId?: string): string {
+  const productId = deriveProductId(category, machineId);
+  if (productId === 'MFMS') return 'MEDFLOW-LIC';
+  return `${productId}-LIC`;
+}
+
+/**
+ * Request an Ed25519-signed V2 license key from the trusted backend signing endpoint (/api/licenses/issue).
+ * Private signing keys NEVER exist in this React frontend bundle.
+ */
+export async function issueSignedV2License(params: {
+  productId: string;
+  clinicName: string;
+  machineId: string;
+  installId?: string;
+  uniqueCode: string;
+  planType: 'LIFETIME' | 'TRIAL';
+  issuedAt: string;
+  expiresAt: string | null;
+}): Promise<{ licenseKey: string; payload: SignedV2LicensePayload }> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Administrator authentication is required to issue a signed license.');
+  }
+  const idToken = await user.getIdToken();
+  const signerUrl = import.meta.env.VITE_LICENSE_SIGNER_URL || '/api/licenses/issue';
+
+  let response: Response;
+  try {
+    response = await fetch(signerUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(params),
+    });
+  } catch {
+    throw new Error(
+      `Unable to reach the trusted Ed25519 signing endpoint (${signerUrl}). Deploy /api/licenses/issue with LICENSE_ED25519_PRIVATE_KEY or issue the key via scripts/generate_license.js.`
+    );
   }
 
-  return 'DHMS-LIC';
-}
+  const raw = await response.text();
+  let parsed: any = null;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(
+      `Trusted signing endpoint (${signerUrl}) returned HTTP ${response.status} (non-JSON). Ensure the serverless signing API is deployed.`
+    );
+  }
 
-/**
- * Generate a cryptographically signed Lifetime License Key in the browser.
- * Uses Web Crypto API (HMAC-SHA256) matching the HMS backend verification.
- */
-export async function generateLicenseKey(
-  clinicName: string,
-  machineId: string,
-  planType: 'LIFETIME' | 'TRIAL' = 'LIFETIME',
-  category?: string
-): Promise<string> {
-  const normalizedMid = machineId.trim().toUpperCase();
-  const cleanClinic = clinicName.trim();
-  const issuedAt = new Date().toISOString().split('T')[0];
+  if (!response.ok || !parsed?.licenseKey) {
+    throw new Error(parsed?.error || `Failed to sign license (HTTP ${response.status}).`);
+  }
 
-  const payload = {
-    clinicName: cleanClinic,
-    machineId: normalizedMid,
-    planType,
-    issuedAt,
+  return {
+    licenseKey: parsed.licenseKey,
+    payload: parsed.payload,
   };
-
-  const payloadJson = JSON.stringify(payload);
-  const base64Payload = base64UrlEncode(payloadJson);
-
-  // Compute HMAC-SHA256 signature via Web Crypto API
-  const enc = new TextEncoder();
-  const keyData = enc.encode(VENDOR_SECRET);
-  const cryptoKey = await window.crypto.subtle.importKey(
-    'raw',
-    keyData,
-    { name: 'HMAC', hash: { name: 'SHA-256' } },
-    false,
-    ['sign']
-  );
-
-  const signatureBuffer = await window.crypto.subtle.sign(
-    'HMAC',
-    cryptoKey,
-    enc.encode(base64Payload)
-  );
-
-  const fullSigHex = bufferToHex(signatureBuffer);
-  const signature32 = fullSigHex.slice(0, 32);
-  const prefix = getLicensePrefix(category, normalizedMid);
-
-  return `${prefix}.${base64Payload}.${signature32}`;
 }
 
 /**
- * Decode a signed license key's payload without verifying signature (for reading client details)
+ * Decode a signed V2 or legacy V1 license key's payload without verifying signature.
  */
 export function decodeLicensePayload(licenseKey: string): {
   clinicName: string;
   machineId: string;
   planType: 'LIFETIME' | 'TRIAL';
   issuedAt: string;
+  uniqueCode?: string;
+  productId?: string;
+  version?: number;
 } | null {
   try {
     const parts = licenseKey.trim().split('.');
-    if (parts.length !== 3 || !parts[0].endsWith('-LIC')) return null;
+    if (parts.length !== 3 || (!parts[0].endsWith('-V2') && !parts[0].endsWith('-LIC'))) return null;
     const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
     const jsonStr = decodeURIComponent(
       atob(base64)
@@ -119,5 +141,3 @@ export function decodeLicensePayload(licenseKey: string): {
     return null;
   }
 }
-
-
