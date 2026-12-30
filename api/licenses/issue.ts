@@ -14,11 +14,24 @@ interface IssueLicenseRequest {
 const CODE_REGEX = /^[A-Z0-9]{10}$/;
 
 function getPrivateKeyPem(): string {
-  const raw = process.env.LICENSE_ED25519_PRIVATE_KEY || '';
-  if (!raw.trim()) {
+  let raw = (process.env.LICENSE_ED25519_PRIVATE_KEY || '').trim();
+  if (!raw) {
     throw new Error('LICENSE_ED25519_PRIVATE_KEY is not configured on the signing server.');
   }
-  return raw.replace(/\\n/g, '\n');
+  if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+    raw = raw.slice(1, -1).trim();
+  }
+  raw = raw.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n').replace(/\r\n/g, '\n');
+
+  const match = raw.match(/-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/);
+  if (match) {
+    const label = match[1];
+    const body = match[2].replace(/\s+/g, '');
+    const lines = body.match(/.{1,64}/g) || [body];
+    return `-----BEGIN ${label}-----\n${lines.join('\n')}\n-----END ${label}-----\n`;
+  }
+
+  return raw;
 }
 
 async function verifyFirebaseIdToken(idToken: string): Promise<{ uid: string; email?: string }> {
