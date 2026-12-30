@@ -74,9 +74,12 @@ async function main() {
     process.exit(1);
   }
 
-  let admin;
+  let initializeApp;
+  let cert;
+  let getAuth;
   try {
-    admin = require('firebase-admin');
+    ({ initializeApp, cert } = require('firebase-admin/app'));
+    ({ getAuth } = require('firebase-admin/auth'));
   } catch {
     console.error('firebase-admin is not installed. Run:\n  npm install --no-save firebase-admin');
     process.exit(1);
@@ -94,11 +97,12 @@ async function main() {
   }
 
   const serviceAccount = JSON.parse(fs.readFileSync(resolvedKeyPath, 'utf8'));
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
+  initializeApp({
+    credential: cert(serviceAccount),
   });
 
-  const user = await admin.auth().getUserByEmail(email);
+  const auth = getAuth();
+  const user = await auth.getUserByEmail(email);
 
   if (action === 'check') {
     console.log(`User: ${user.email} (uid: ${user.uid})`);
@@ -113,7 +117,7 @@ async function main() {
       admin: true,
       role,
     };
-    await admin.auth().setCustomUserClaims(user.uid, nextClaims);
+    await auth.setCustomUserClaims(user.uid, nextClaims);
     console.log(`Granted Cloud Admin Console access to ${user.email} (uid: ${user.uid}) with role="${role}".`);
     console.log('Next step: Sign out and sign back in to the Cloud Admin Console so your JWT refreshes.');
     process.exit(0);
@@ -123,8 +127,8 @@ async function main() {
     const existing = { ...(user.customClaims || {}) };
     delete existing.admin;
     delete existing.role;
-    await admin.auth().setCustomUserClaims(user.uid, Object.keys(existing).length ? existing : null);
-    await admin.auth().revokeRefreshTokens(user.uid);
+    await auth.setCustomUserClaims(user.uid, Object.keys(existing).length ? existing : null);
+    await auth.revokeRefreshTokens(user.uid);
     console.log(`Revoked Cloud Admin Console access for ${user.email} (uid: ${user.uid}).`);
     process.exit(0);
   }
