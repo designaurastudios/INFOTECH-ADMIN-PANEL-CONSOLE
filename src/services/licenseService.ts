@@ -698,34 +698,48 @@ export const licenseService = {
   },
 
   /**
-   * Send an on-demand status check ping to a specific clinic PC (RTDB only)
+   * Send an on-demand status check ping to a specific clinic PC (Firestore + RTDB)
    */
   requestStatusCheck: async (licenseKey: string, nonce: string): Promise<void> => {
-    if (!rtdb) {
-      throw new Error('Firebase Realtime Database is not configured.');
-    }
-    const rtdbKey = encodeRtdbKey(licenseKey);
-    await set(ref(rtdb, `licenses/${rtdbKey}/statusCheck`), {
+    const payload = {
       status: 'PINGING',
       nonce,
       requestedAt: new Date().toISOString(),
-    });
+    };
+    // Write to Firestore so event-based DHMS-V2 clients receive it instantly via onSnapshot
+    try {
+      await setDoc(doc(db, COLLECTION_NAME, licenseKey), { statusCheck: payload }, { merge: true });
+    } catch (fsErr) {
+      console.warn('[Firestore] Failed to write statusCheck:', fsErr);
+    }
+    // Also mirror to RTDB for legacy pilot clients & instant ONLINE reply channel
+    if (rtdb) {
+      const rtdbKey = encodeRtdbKey(licenseKey);
+      await set(ref(rtdb, `licenses/${rtdbKey}/statusCheck`), payload);
+    }
   },
 
   /**
-   * Request an on-demand silent SQLite backup snapshot from a specific clinic PC (RTDB only)
+   * Request an on-demand silent SQLite backup snapshot from a specific clinic PC (Firestore + RTDB)
    */
   requestRemoteBackup: async (licenseKey: string, requestId?: string): Promise<void> => {
-    if (!rtdb) {
-      throw new Error('Firebase Realtime Database is not configured.');
-    }
     const reqId = requestId || `${Date.now()}`;
-    const rtdbKey = encodeRtdbKey(licenseKey);
-    await set(ref(rtdb, `licenses/${rtdbKey}/backupRequest`), {
+    const payload = {
       status: 'PENDING',
       requestId: reqId,
       requestedAt: new Date().toISOString(),
-    });
+    };
+    // Write to Firestore so event-based DHMS-V2 clients receive it instantly via onSnapshot
+    try {
+      await setDoc(doc(db, COLLECTION_NAME, licenseKey), { backupRequest: payload }, { merge: true });
+    } catch (fsErr) {
+      console.warn('[Firestore] Failed to write backupRequest:', fsErr);
+    }
+    // Also mirror to RTDB for legacy pilot clients & instant COMPLETED reply channel
+    if (rtdb) {
+      const rtdbKey = encodeRtdbKey(licenseKey);
+      await set(ref(rtdb, `licenses/${rtdbKey}/backupRequest`), payload);
+    }
     auditService.logAdminAction({
       action: 'REMOTE_BACKUP_REQUESTED',
       targetLicenseKey: licenseKey,

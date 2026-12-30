@@ -188,7 +188,7 @@ export const BackupTrackerPage: React.FC<BackupTrackerPageProps> = ({ onBackToLi
         setBackupPhase('COMPLETED');
         setCompletedDriveUrl(br.driveLink);
         const nowD = new Date();
-        const fallbackName = `DENTALHMS_BACKUP_${String(nowD.getDate()).padStart(2, '0')}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${nowD.getFullYear()}_${confirmClinic.clinicName.replace(/[^a-zA-Z0-9]+/g, '_')}.sqlite`;
+        const fallbackName = `DENTALHMS_BACKUP_${String(nowD.getDate()).padStart(2, '0')}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${nowD.getFullYear()}.sqlite`;
         setCompletedFileName(br.fileName || fallbackName);
         setBackupStatusText('Backup saved to clinic Google Drive folder! Starting download to your PC...');
 
